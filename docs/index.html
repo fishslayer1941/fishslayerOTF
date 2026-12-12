@@ -452,7 +452,7 @@ footer p + p { margin-top: 3px; opacity: 0.6; }
         <span class="gage-change" id="discharge-change"></span>
       </div>
       <div class="gage-stat">
-        <span class="gage-label">Gage height</span>
+        <span class="gage-label" id="ft-label">Gage height</span>
         <span class="gage-value" id="gage-val"><span class="skel" style="width:70px;height:30px"></span></span>
       </div>
       <div class="gage-stat">
@@ -821,7 +821,7 @@ function flowContext(readings, stats) {
   const ratio = min7 > 0 ? cfs / min7 : 1;
   const temps = readings.filter(r => r.wt != null);
   const waterC = temps.length ? temps[temps.length - 1].wt : null;
-  return { cfs, ft: latest.ft, ts: latest.ts, change24, pct24, min7, max7, ratio, waterC,
+  return { cfs, ft: latest.ft, ts: latest.ts, q: latest.q || [], change24, pct24, min7, max7, ratio, waterC,
            pctile: stats ? percentileOf(cfs, stats) : null, stats };
 }
 function percentileOf(v, s) {
@@ -1062,7 +1062,8 @@ function projectFlow(spot, readings, forecastDays) {
 // ════════════════════════════════════════════════════════════════════════════
 // FETCH
 // ════════════════════════════════════════════════════════════════════════════
-const USGS_HOSTS = ['https://api.waterdata.usgs.gov', 'https://waterservices.usgs.gov'];
+// api.waterdata.usgs.gov does not serve the legacy /nwis paths (404, no CORS) — use waterservices only.
+const USGS_HOSTS = ['https://waterservices.usgs.gov'];
 async function usgsGet(path, asText) {
   let lastErr;
   for (const host of USGS_HOSTS) {
@@ -1089,7 +1090,7 @@ async function fetchUSGS(spot) {
       const row = map[t] || (map[t] = { ts: t, cfs: null, ft: null, wt: null });
       const val = parseFloat(v.value);
       if (isNaN(val) || val <= -999) continue;
-      if (code === '00060') row.cfs = val;
+      if (code === '00060') { row.cfs = val; row.q = v.qualifiers || []; }
       else if (code === '00065') row.ft = val;
       else if (code === '00010') row.wt = val;
     }
@@ -1130,6 +1131,25 @@ async function flowFromNWPS(spot) {
     } catch (e) { console.warn('NWPS', g.id, e); }
   }
   throw new Error('no NOAA gauge reporting');
+}
+
+// MN DNR Cooperative Stream Gaging — latest reading only (no history feed). CORS-enabled.
+async function fetchDNR(spot) {
+  const res = await fetch(`https://webapps.dnr.state.mn.us/csg/api/v1/sites/${spot.dnr.id}`);
+  if (!res.ok) throw new Error('DNR HTTP ' + res.status);
+  const j = await res.json();
+  const r = j && j.result;
+  const obs = r?.data?.provisional?.latest_observations || [];
+  const byVar = {};
+  for (const o of obs) if (typeof o.value === 'number') byVar[o.variable] = o;
+  const q = byVar[262]; // 262 = discharge (cfs), 232 = water level (ft)
+  if (!q) throw new Error('DNR: no discharge reading');
+  const ts = q.timestamp * 1000;
+  if (ts < Date.now() - 72 * 3600000) throw new Error('DNR: reading is stale');
+  return {
+    readings: [{ ts, cfs: q.value, ft: byVar[232] ? byVar[232].value : null, wt: null, q: [] }],
+    notes: (r.notifications || []).filter(n => typeof n === 'string'),
+  };
 }
 
 const statsCache = {};
@@ -1183,7 +1203,7 @@ async function fetchWeather(spot) {
 // STATE
 // ════════════════════════════════════════════════════════════════════════════
 let spotId = 'stcloud';
-let S = { readings: [], gauge: null, source: 'USGS', official: [], daily: [], forecast: [], hourly: [], projection: [], stats: null, fc: null, press: null, sol: [] };
+let S = { readings: [], gauge: null, source: 'USGS', dnrNotes: [], official: [], daily: [], forecast: [], hourly: [], projection: [], stats: null, fc: null, press: null, sol: [] };
 let flowChart = null, pressChart = null;
 let loadSeq = 0;
 
@@ -1283,7 +1303,7 @@ function updateFlowChart() {
   // Densify daily projection (noon points) to hourly so it gets equal time width on the axis.
   const proj = [];
   const useNWS = S.official.length > 0;
-  $('proj-legend').textContent = useNWS ? 'NWS official forecast' : 'Projected (rough)';
+  $('proj-legend').textContent = useNWS ? 'NWS official forecast' : (S.gauge ? 'Projected (rough · no NWS forecast issued now)' : 'Projected (rough)');
   const fcKnots = useNWS ? S.official.map(r => ({ t: r.ts, v: r.cfs }))
     : S.projection.map(p => ({ t: new Date(p.date + 'T12:00:00').getTime(), v: p.projected }));
   if (sampled.length && fcKnots.length) {
@@ -1302,6 +1322,8 @@ function updateFlowChart() {
   projData.push(...proj.map(p => Math.round(p.v)));
   flowChart.data.labels = [...xLabels, ...projLabels];
   flowChart.data.datasets[0].data = [...sampled.map(r => r.cfs), ...Array(projLabels.length).fill(null)];
+  flowChart.data.datasets[0].pointRadius = sampled.length < 3 ? 4 : 0;
+  flowChart.data.datasets[0].pointBackgroundColor = '#38bdf8';
   flowChart.data.datasets[1].data = projData;
   flowChart.update('none');
   $('bands-row').innerHTML = flowBands().map(([, , fill, line, label]) =>
@@ -1395,6 +1417,7 @@ function renderGage() {
   if (!g && spot.dnr) $('gage-label').textContent = `Current conditions · ${spot.dnr.name}`;
   if (!fc) {
     ['discharge-val', 'gage-val'].forEach(id => $(id).textContent = '—');
+    $('ft-label').textContent = 'Gage height';
     const a0 = todayAirC();
     $('temp-label').textContent = 'Air temp (avg)';
     $('temp-val').innerHTML = a0 != null ? `${Math.round(cToF(a0))}<span class="gage-unit">°F</span>` : '—';
@@ -1407,7 +1430,9 @@ function renderGage() {
   const trend = !big ? '→' : fc.change24 > 0 ? '↑' : '↓';
   const tCol = trend === '↑' ? '#ef4444' : trend === '↓' ? '#22c55e' : '#7a9abf';
   $('discharge-val').innerHTML = `${fmt(fc.cfs)}<span class="gage-unit"> cfs</span><span class="trend-arrow" style="color:${tCol}">${trend}</span>`;
-  $('gage-val').innerHTML = fc.ft != null ? `${fc.ft.toFixed(2)}<span class="gage-unit"> ft</span>` : '—';
+  // NOAA reports some gauges as water-surface elevation (e.g. 693 ft), not stage above the gauge datum.
+  $('ft-label').textContent = fc.ft != null && fc.ft > 100 ? 'Water elev.' : 'Gage height';
+  $('gage-val').innerHTML = fc.ft != null ? `${fc.ft.toFixed(fc.ft > 100 ? 1 : 2)}<span class="gage-unit"> ft</span>` : '—';
   const dc = $('discharge-change');
   dc.style.color = tCol;
   dc.textContent = `${fc.change24 > 0 ? '+' : ''}${fmt(fc.change24)} cfs vs 24h ago`;
@@ -1423,7 +1448,7 @@ function renderGage() {
   }
   $('gage-pct').textContent = fc.pctile != null
     ? `~${ord(fc.pctile)} percentile for ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} (USGS daily stats, median ${fmt(fc.stats.p50)} cfs) · 7-day range ${fmt(fc.min7)}–${fmt(fc.max7)} cfs`
-    : `7-day range ${fmt(fc.min7)}–${fmt(fc.max7)} cfs`;
+    : S.readings.filter(r => r.cfs != null).length > 1 ? `7-day range ${fmt(fc.min7)}–${fmt(fc.max7)} cfs` : `${fmt(fc.cfs)} cfs`;
   if (S.official.length) {
     const pk = S.official.reduce((a, b) => (b.cfs > a.cfs ? b : a));
     const last = S.official[S.official.length - 1];
@@ -1432,7 +1457,14 @@ function renderGage() {
       ? ` · NWS forecast: up to ${fmt(pk.cfs)} cfs by ${dstr(pk.ts)}`
       : ` · NWS forecast: ${fmt(last.cfs)} cfs by ${dstr(last.ts)}`;
   }
-  $('gage-ts').textContent = (S.source === 'NOAA' ? 'NOAA obs · ' : '') + 'Updated: ' + new Date(fc.ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+  const notes = [];
+  if (S.source === 'DNR') notes.push('MN DNR latest reading only (no 7-day history feed)');
+  if (fc.q.some(x => /ice/i.test(x))) notes.push('USGS flags this reading as ice-affected');
+  else if (fc.q.includes('e')) notes.push('USGS flags this reading as estimated');
+  else if ([12, 1, 2, 3].includes(new Date().getMonth() + 1) && S.source !== 'DNR') notes.push('Winter flows can be ice-affected and are provisional');
+  notes.push(...S.dnrNotes);
+  if (notes.length) $('gage-pct').textContent = [$('gage-pct').textContent, ...notes].filter(Boolean).join(' · ');
+  $('gage-ts').textContent = ({ NOAA: 'NOAA obs · ', DNR: 'MN DNR · ' }[S.source] || '') + 'Updated: ' + new Date(fc.ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
 }
 
 function computeSolunar() {
@@ -1748,13 +1780,28 @@ function selectSpot(id, push) {
   spotId = id;
   try { localStorage.setItem('achigan-spot', id); } catch (e) { /* storage unavailable */ }
   if (push && location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
-  S = { readings: [], gauge: null, source: 'USGS', official: [], daily: [], forecast: [], hourly: [], projection: [], stats: null, fc: null, press: null, sol: [] };
+  S = { readings: [], gauge: null, source: 'USGS', dnrNotes: [], official: [], daily: [], forecast: [], hourly: [], projection: [], stats: null, fc: null, press: null, sol: [] };
   renderNav();
   renderSeasonal(); renderFlies(); renderShops();
   computeSolunar(); renderSolunar();
+  renderLoading();
   loadData();
 }
 
+// Clear the previous river's numbers immediately so they never show under a new name.
+function renderLoading() {
+  const sk = (w, h) => `<span class="skel" style="width:${w};height:${h}"></span>`;
+  $('condition-card').innerHTML = `<div class="badge-row">${sk('40px', '40px')}${sk('150px', '46px')}</div>
+    ${sk('100%', '14px')}<div style="height:7px"></div>${sk('72%', '14px')}`;
+  ['discharge-val', 'gage-val', 'temp-val'].forEach(id => { $(id).innerHTML = sk('70px', '30px'); });
+  ['discharge-change', 'temp-src', 'gage-pct'].forEach(id => { $(id).textContent = ''; });
+  $('gage-ts').textContent = 'Loading…';
+  $('press-val').textContent = '—'; $('press-trend').textContent = ''; $('press-meta').textContent = '';
+  $('weather-grid').innerHTML = '';
+  showError(null);
+  if (flowChart) { flowChart.data.labels = []; flowChart.data.datasets.forEach(d => { d.data = []; }); flowChart.update('none'); }
+  if (pressChart) { pressChart.data.labels = []; pressChart.data.datasets[0].data = []; pressChart.$nowIndex = null; pressChart.update('none'); }
+}
 function showError(msg) {
   const el = $('error-banner');
   if (msg) { el.textContent = '⚠️ ' + msg; el.hidden = false; } else el.hidden = true;
@@ -1779,7 +1826,14 @@ async function loadData() {
         if (seq !== loadSeq) return;
         S.readings = nf.readings; S.gauge = nf.gauge; nwps = nf.nwps; S.source = 'NOAA';
         errors.push('USGS unavailable — using NOAA/NWS observed flow');
-      } catch (e) { errors.push('Flow unavailable (USGS and NOAA)'); console.error(e); }
+      } catch (e) { if (!spot.dnr) errors.push('Flow unavailable (USGS and NOAA)'); console.error(e); }
+    }
+    if (!S.gauge && spot.dnr) {
+      try {
+        const dn = await fetchDNR(spot);
+        if (seq !== loadSeq) return;
+        S.readings = dn.readings; S.dnrNotes = dn.notes; S.source = 'DNR';
+      } catch (e) { errors.push('Flow unavailable (MN DNR)'); console.error(e); }
     }
   }
   if (wx.status === 'fulfilled') {
@@ -1792,7 +1846,7 @@ async function loadData() {
   S.official = [];
   if (S.gauge) {
     const nwP = nwps ? Promise.resolve(nwps) : fetchNWPS(S.gauge).catch(e => { console.warn('NWPS forecast', e); return null; });
-    const stP = spot.altena ? Promise.resolve(null) : fetchStats(S.gauge.id);
+    const stP = fetchStats(S.gauge.id);
     const [nw, st] = await Promise.all([nwP, stP]);
     if (seq !== loadSeq) return;
     const now = Date.now();
