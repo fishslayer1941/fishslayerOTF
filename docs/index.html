@@ -1402,8 +1402,7 @@ function dnrLink(spot) {
     ? { href: `https://www.dnr.state.mn.us/waters/csg/site.html?id=${spot.dnr.id}`, label: `MN DNR flow: ${spot.dnr.name} (${spot.dnr.id})`, short: `DNR ${spot.dnr.id} ↗` }
     : { href: 'https://www.dnr.state.mn.us/waters/csg/index.html', label: 'MN DNR Cooperative Stream Gaging map', short: 'MN DNR gauges ↗' };
 }
-function renderGage() {
-  const spot = SPOTS[spotId], fc = S.fc, g = S.gauge;
+function renderGageHead(spot, g) {
   $('gage-label').textContent = g ? `Current conditions · ${g.name}` : 'Current conditions';
   const link = $('gage-link');
   const gid = g ? g.id : spot.gauges[0]?.id;
@@ -1415,6 +1414,10 @@ function renderGage() {
   $('nws-wrap').hidden = !ng;
   if (ng) { nl.href = `https://water.noaa.gov/gauges/${(ng.nws || ng.id).toLowerCase()}`; nl.textContent = `NWS ${ng.nws || ''} ↗`.replace('  ', ' '); }
   if (!g && spot.dnr) $('gage-label').textContent = `Current conditions · ${spot.dnr.name}`;
+}
+function renderGage() {
+  const spot = SPOTS[spotId], fc = S.fc, g = S.gauge;
+  renderGageHead(spot, g);
   if (!fc) {
     ['discharge-val', 'gage-val'].forEach(id => $(id).textContent = '—');
     $('ft-label').textContent = 'Gage height';
@@ -1426,7 +1429,8 @@ function renderGage() {
     $('gage-ts').textContent = spot.gauges.length ? 'No recent gauge data' : 'Flow: see MN DNR link';
     return;
   }
-  const big = Math.abs(fc.change24) > Math.max(500, fc.cfs * 0.1) * (spot.altena ? 1 : 0.5);
+  const single = S.readings.filter(r => r.cfs != null).length < 2;
+  const big = !single && Math.abs(fc.change24) > Math.max(500, fc.cfs * 0.1) * (spot.altena ? 1 : 0.5);
   const trend = !big ? '→' : fc.change24 > 0 ? '↑' : '↓';
   const tCol = trend === '↑' ? '#ef4444' : trend === '↓' ? '#22c55e' : '#7a9abf';
   $('discharge-val').innerHTML = `${fmt(fc.cfs)}<span class="gage-unit"> cfs</span><span class="trend-arrow" style="color:${tCol}">${trend}</span>`;
@@ -1435,7 +1439,8 @@ function renderGage() {
   $('gage-val').innerHTML = fc.ft != null ? `${fc.ft.toFixed(fc.ft > 100 ? 1 : 2)}<span class="gage-unit"> ft</span>` : '—';
   const dc = $('discharge-change');
   dc.style.color = tCol;
-  dc.textContent = `${fc.change24 > 0 ? '+' : ''}${fmt(fc.change24)} cfs vs 24h ago`;
+  dc.textContent = single ? 'Latest reading only — no 24h comparison' : `${fc.change24 > 0 ? '+' : ''}${fmt(fc.change24)} cfs vs 24h ago`;
+  if (single) $('discharge-val').querySelector('.trend-arrow')?.remove();
   const air = todayAirC();
   if (fc.waterC != null) {
     $('temp-label').textContent = 'Water temp';
@@ -1796,6 +1801,8 @@ function renderLoading() {
   ['discharge-val', 'gage-val', 'temp-val'].forEach(id => { $(id).innerHTML = sk('70px', '30px'); });
   ['discharge-change', 'temp-src', 'gage-pct'].forEach(id => { $(id).textContent = ''; });
   $('gage-ts').textContent = 'Loading…';
+  renderGageHead(SPOTS[spotId], null);
+  { const sp = SPOTS[spotId], nm = sp.gauges[0]?.name || sp.dnr?.name; $('gage-label').textContent = 'Current conditions' + (nm ? ` · ${nm}` : ''); }
   $('press-val').textContent = '—'; $('press-trend').textContent = ''; $('press-meta').textContent = '';
   $('weather-grid').innerHTML = '';
   showError(null);
