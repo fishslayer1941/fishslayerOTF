@@ -1,0 +1,913 @@
+<title>Achigan River App</title>
+<meta name="claude:search" content="Real-time Upper Mississippi River smallmouth bass fishing conditions dashboard for St. Cloud, MN. Live USGS river discharge in cfs and gage height, 7-day flow chart with 7-day projected flow, NOAA weather forecast with precipitation watch flags, and fishing signal (PRIME/GOOD/TOUGH) based on MN DNR telemetry research thresholds. Also called a fishing conditions app, SMB flow tracker, or river conditions dashboard.">
+<meta name="claude:viewport-fit-sides" content="cover">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+
+<style>
+/* Design: dark-only river tool — deep navy + sky blue. Dark-first by explicit intent. */
+:root {
+  --bg:       #0c1527;
+  --surface:  #152040;
+  --surface2: #1c2d55;
+  --border:   #263d6b;
+  --fg:       #dde6f5;
+  --muted:    #7a9abf;
+  --accent:   #38bdf8;
+  --green:    #22c55e;
+  --yellow:   #eab308;
+  --red:      #ef4444;
+  --orange:   #f97316;
+  --radius:   12px;
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { min-height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 16px;
+  line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+button { font-family: inherit; }
+
+/* ── Header ────────────────────────────────────────────────── */
+.app-header {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 50;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px);
+  background: var(--bg);
+  z-index: 51;
+}
+.header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+}
+.header-brand { display: flex; align-items: center; gap: 9px; }
+.brand-fish { font-size: 24px; }
+.brand-name {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--accent);
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+}
+.brand-sub { font-size: 0.72rem; color: var(--muted); margin-top: 1px; }
+.refresh-btn {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--fg);
+  font-size: 1.25rem;
+  width: 44px; height: 44px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.15s;
+}
+.refresh-btn:hover { background: var(--surface2); }
+.refresh-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+#refresh-icon { display: inline-block; }
+#refresh-icon.spinning { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Error ─────────────────────────────────────────────────── */
+.error-banner {
+  background: rgba(239,68,68,.1);
+  border: 1px solid var(--red);
+  border-radius: var(--radius);
+  color: #fca5a5;
+  padding: 9px 13px;
+  font-size: 0.83rem;
+  margin-top: 10px;
+}
+
+/* ── Layout ────────────────────────────────────────────────── */
+.app-main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-block: 10px 36px;
+}
+
+/* ── Cards ─────────────────────────────────────────────────── */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 15px;
+}
+.section-label {
+  font-size: 0.69rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+/* ── Skeleton ──────────────────────────────────────────────── */
+@keyframes shimmer {
+  0%   { background-position: -300px 0; }
+  100% { background-position: 300px 0; }
+}
+.skel {
+  background: linear-gradient(90deg, var(--surface) 25%, var(--surface2) 50%, var(--surface) 75%);
+  background-size: 600px 100%;
+  animation: shimmer 1.4s infinite;
+  border-radius: 6px;
+  display: block;
+}
+
+/* ── Condition badge ───────────────────────────────────────── */
+.condition-card { text-align: center; }
+.badge-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.badge-emoji { font-size: 2rem; }
+.badge-word {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 2.6rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.reasons { list-style: none; text-align: left; margin-bottom: 12px; }
+.reason {
+  font-size: 0.87rem;
+  color: var(--muted);
+  padding: 2px 0 2px 1.2em;
+  position: relative;
+}
+.reason::before { content: "•"; position: absolute; left: 0; color: var(--accent); }
+.habitat-tip {
+  display: flex; gap: 8px; align-items: flex-start;
+  background: var(--surface2);
+  border-radius: 8px;
+  padding: 10px 12px;
+  text-align: left;
+  font-size: 0.88rem;
+  line-height: 1.44;
+}
+.tip-rod { font-size: 1.1rem; flex-shrink: 0; margin-top: 1px; }
+
+/* ── Gage card ─────────────────────────────────────────────── */
+.gage-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.gage-stat { display: flex; flex-direction: column; gap: 2px; }
+.gage-label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; }
+.gage-value {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1.9rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.gage-unit { font-size: 0.95rem; font-weight: 400; color: var(--muted); }
+.trend-arrow { font-size: 1.2rem; margin-left: 3px; }
+.gage-change { font-size: 0.75rem; margin-top: 2px; }
+.gage-footer {
+  display: flex; align-items: center; justify-content: space-between;
+  border-top: 1px solid var(--border);
+  padding-top: 9px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+/* ── Chart ─────────────────────────────────────────────────── */
+.chart-meta {
+  display: flex; align-items: center; gap: 12px;
+  margin-bottom: 8px; flex-wrap: wrap;
+}
+.legend-item { display: flex; align-items: center; gap: 5px; font-size: 0.75rem; color: var(--muted); }
+.legend-line { width: 20px; height: 2px; border-radius: 1px; }
+.legend-line.actual { background: var(--accent); }
+.legend-line.projected {
+  background-image: repeating-linear-gradient(90deg, #818cf8 0 6px, transparent 6px 9px);
+}
+.chart-wrap { position: relative; height: 220px; }
+.chart-bands-row {
+  display: flex; flex-wrap: wrap; gap: 8px;
+  margin-top: 10px;
+  font-size: 0.7rem; color: var(--muted);
+}
+.band-pill { display: flex; align-items: center; gap: 4px; }
+.band-swatch { width: 10px; height: 10px; border-radius: 2px; }
+
+/* ── Weather ───────────────────────────────────────────────── */
+.weather-sub { font-size: 0.75rem; color: var(--muted); margin-bottom: 10px; }
+.weather-scroll {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+.weather-scroll::-webkit-scrollbar { display: none; }
+.weather-day {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 4px;
+  text-align: center;
+  min-width: 48px;
+  position: relative;
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+}
+.weather-day.watch { border-color: var(--orange); }
+.watch-label {
+  position: absolute; top: -1px; left: 50%;
+  transform: translateX(-50%);
+  background: var(--orange); color: #fff;
+  font-size: 0.48rem; font-weight: 700;
+  letter-spacing: 0.04em; text-transform: uppercase;
+  padding: 1px 4px; border-radius: 0 0 4px 4px;
+  white-space: nowrap;
+}
+.wd-name { font-size: 0.68rem; font-weight: 600; color: var(--muted); }
+.wd-icon { font-size: 1.25rem; }
+.wd-hi { font-size: 0.85rem; font-weight: 700; }
+.wd-lo { font-size: 0.72rem; color: var(--muted); }
+.wd-precip { font-size: 0.68rem; }
+.wd-precip.hi { color: var(--orange); font-weight: 700; }
+.wd-lag { font-size: 0.58rem; color: var(--orange); opacity: .9; }
+.wd-amt { font-size: 0.62rem; color: var(--muted); }
+
+/* ── DNR Insights ──────────────────────────────────────────── */
+.dnr-header { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+.dnr-season-icon { font-size: 1.75rem; flex-shrink: 0; }
+.dnr-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1.05rem; font-weight: 700; line-height: 1.1;
+  margin-bottom: 2px;
+}
+.dnr-window { font-size: 0.72rem; color: var(--muted); }
+.dnr-list {
+  list-style: none;
+  display: flex; flex-direction: column; gap: 0;
+  margin-bottom: 13px;
+}
+.dnr-item {
+  font-size: 0.87rem; line-height: 1.44;
+  padding: 6px 0 6px 1.4em;
+  border-bottom: 1px solid var(--border);
+  position: relative;
+}
+.dnr-item:last-child { border-bottom: none; }
+.dnr-item::before { content: "→"; position: absolute; left: 0; color: var(--accent); }
+.dnr-tactic {
+  background: var(--surface2);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  padding: 10px 12px;
+  font-size: 0.87rem; line-height: 1.45;
+  margin-bottom: 11px;
+}
+.dnr-cite {
+  font-size: 0.68rem; color: var(--muted); font-style: italic;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+/* ── Footer ────────────────────────────────────────────────── */
+footer {
+  text-align: center;
+  font-size: 0.7rem; color: var(--muted);
+  border-top: 1px solid var(--border);
+  padding-block: 15px 20px;
+}
+footer p + p { margin-top: 3px; opacity: 0.6; }
+
+/* ── Responsive ────────────────────────────────────────────── */
+@media (max-width: 400px) {
+  .badge-word { font-size: 2rem; }
+  .gage-value { font-size: 1.55rem; }
+}
+</style>
+
+<!-- ──────────────────────────────────────────────────────────── -->
+
+<header class="app-header">
+  <div class="header-inner">
+    <div class="header-brand">
+      <span class="brand-fish">🐟</span>
+      <div>
+        <div class="brand-name">Achigan River App</div>
+        <div class="brand-sub">Upper Miss SMB · St. Cloud, MN</div>
+      </div>
+    </div>
+    <button class="refresh-btn" id="refresh-btn" aria-label="Refresh data">
+      <span id="refresh-icon">↻</span>
+    </button>
+  </div>
+</header>
+
+<div class="error-banner" id="error-banner" hidden></div>
+
+<main class="app-main">
+
+  <!-- Condition Badge -->
+  <div class="card condition-card" id="condition-card">
+    <div class="badge-row">
+      <span class="skel" style="width:40px;height:40px;border-radius:50%"></span>
+      <span class="skel" style="width:150px;height:46px;border-radius:8px"></span>
+    </div>
+    <div class="skel" style="width:100%;height:14px;margin-bottom:7px"></div>
+    <div class="skel" style="width:72%;height:14px;margin-bottom:12px"></div>
+    <div class="skel" style="width:100%;height:54px;border-radius:8px"></div>
+  </div>
+
+  <!-- Gage Card -->
+  <div class="card" id="gage-card">
+    <div class="section-label">Current conditions</div>
+    <div class="gage-grid">
+      <div class="gage-stat">
+        <span class="gage-label">Discharge</span>
+        <span class="gage-value" id="discharge-val">
+          <span class="skel" style="width:110px;height:30px;border-radius:6px"></span>
+        </span>
+        <span class="gage-change" id="discharge-change"></span>
+      </div>
+      <div class="gage-stat">
+        <span class="gage-label">Gage Height</span>
+        <span class="gage-value" id="gage-val">
+          <span class="skel" style="width:80px;height:30px;border-radius:6px"></span>
+        </span>
+      </div>
+    </div>
+    <div class="gage-footer">
+      <span id="gage-ts">Loading…</span>
+      <a href="https://waterdata.usgs.gov/monitoring-location/05270700/" target="_blank" rel="noopener noreferrer">USGS 05270700 ↗</a>
+    </div>
+  </div>
+
+  <!-- Flow Chart -->
+  <div class="card" id="chart-card">
+    <div class="section-label">Flow — 7-day history + 7-day projection</div>
+    <div class="chart-meta">
+      <div class="legend-item"><span class="legend-line actual"></span>Actual</div>
+      <div class="legend-item"><span class="legend-line projected"></span>Projected</div>
+    </div>
+    <div class="chart-wrap">
+      <canvas id="flow-chart"></canvas>
+    </div>
+    <div class="chart-bands-row">
+      <span class="band-pill">
+        <span class="band-swatch" style="background:rgba(34,197,94,.28);border:1px solid #22c55e"></span>
+        Ideal 5,297–7,063 cfs
+      </span>
+      <span class="band-pill">
+        <span class="band-swatch" style="background:rgba(234,179,8,.22);border:1px solid #eab308"></span>
+        Elevated 7,063–14,126 cfs
+      </span>
+      <span class="band-pill">
+        <span class="band-swatch" style="background:rgba(239,68,68,.22);border:1px solid #ef4444"></span>
+        &gt;14,126 cfs stress
+      </span>
+    </div>
+  </div>
+
+  <!-- Weather Panel -->
+  <div class="card" id="weather-card">
+    <div class="section-label">7-Day Weather Forecast</div>
+    <div class="weather-sub">St. Cloud, MN — Rain raises flow +2–4 days later</div>
+    <div class="weather-scroll" id="weather-grid">
+      <span class="skel" style="height:88px;border-radius:8px"></span>
+      <span class="skel" style="height:88px;border-radius:8px"></span>
+      <span class="skel" style="height:88px;border-radius:8px"></span>
+      <span class="skel" style="height:88px;border-radius:8px"></span>
+      <span class="skel" style="height:88px;border-radius:8px"></span>
+      <span class="skel" style="height:88px;border-radius:8px"></span>
+      <span class="skel" style="height:88px;border-radius:8px"></span>
+    </div>
+  </div>
+
+  <!-- DNR Insights -->
+  <div class="card" id="dnr-card">
+    <div class="section-label">Seasonal Insights · Altena 2003</div>
+    <div class="dnr-header">
+      <span class="dnr-season-icon" id="dnr-icon">🐟</span>
+      <div>
+        <div class="dnr-title" id="dnr-title">Loading…</div>
+        <div class="dnr-window" id="dnr-window"></div>
+      </div>
+    </div>
+    <ul class="dnr-list" id="dnr-list"></ul>
+    <div class="dnr-tactic" id="dnr-tactic"></div>
+    <div class="dnr-cite">Source: Altena, E.R. (2003). MN DNR F-29-R(P)-22 — Mississippi River St. Cloud to Coon Rapids Smallmouth Bass Telemetry Study.</div>
+  </div>
+
+</main>
+
+<footer>
+  <p>USGS 05270700 · Open-Meteo · DNR thresholds: Altena 2003</p>
+  <p>Achigan River App · Refreshes every 10 minutes</p>
+</footer>
+
+<script>
+'use strict';
+
+// ── DNR THRESHOLDS ──────────────────────────────────────────────────────────
+const FLOW_SPAWN_LOW   = 5297;
+const FLOW_SPAWN_HIGH  = 7063;
+const FLOW_YEAR_CLASS  = 6004;
+const FLOW_HIGH_STRESS = 14126;
+
+// ── HELPERS ─────────────────────────────────────────────────────────────────
+const fmt = n => Math.round(n).toLocaleString('en-US');
+
+function getSeason(d) {
+  const m = d.getMonth() + 1, day = d.getDate(), md = m * 100 + day;
+  if (md >= 328 && md <= 614) return 'spawn';
+  if (md >= 912 && md <= 1129) return 'fall';
+  if ((m >= 6 && m <= 8) || (m === 9 && day < 12)) return 'summer';
+  return 'winter';
+}
+
+function wmoIcon(code) {
+  if (code === 0) return '☀️';
+  if (code <= 2) return '⛅';
+  if (code === 3) return '☁️';
+  if (code >= 45 && code <= 48) return '🌫️';
+  if (code >= 51 && code <= 67) return '🌧️';
+  if (code >= 71 && code <= 77) return '❄️';
+  if (code >= 80 && code <= 82) return '🌧️';
+  if (code >= 85 && code <= 86) return '❄️';
+  if (code >= 95 && code <= 99) return '⛈️';
+  return '🌤️';
+}
+
+function dayLabel(dateStr) {
+  const d = new Date(dateStr + 'T12:00:00'), now = new Date();
+  const diff = Math.round((d - now) / 86400000);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Tmrw';
+  return d.toLocaleDateString('en-US', { weekday: 'short' });
+}
+
+// ── FISHING SIGNAL ───────────────────────────────────────────────────────────
+function computeSignal(cfs, tempC, d, change24h) {
+  const m = d.getMonth() + 1, season = getSeason(d);
+  const harvestClosed = m <= 4 || (m === 5 && d.getDate() < 25) || m >= 10;
+  const tStr = tempC != null ? tempC.toFixed(1) + '°C' : null;
+  const hasTemp = tempC != null;
+  const reasons = [];
+
+  // PRIME
+  if (
+    hasTemp && tempC >= 15 && tempC <= 24 &&
+    cfs >= FLOW_SPAWN_LOW && cfs <= FLOW_HIGH_STRESS &&
+    m >= 6 && m <= 9 && change24h < 2000 && !harvestClosed
+  ) {
+    if (tStr) reasons.push(`Water temp ${tStr} in optimal range (15–24°C)`);
+    reasons.push(`Flow ${fmt(cfs)} cfs within fishable range`);
+    if (m >= 6 && m <= 8) reasons.push('Peak summer activity window');
+    return {
+      signal: 'PRIME', color: '#22c55e', reasons,
+      tip: 'Target shallow cobble runs and eddies morning/evening. Move to deeper eddy structure mid-day.',
+    };
+  }
+
+  // TOUGH
+  const toughR = [];
+  if (hasTemp && tempC < 10)  toughR.push(`Water temp ${tStr} below 10°C — low fish activity`);
+  if (hasTemp && tempC > 28)  toughR.push(`Water temp ${tStr} above 28°C — heat stress`);
+  if (cfs > FLOW_HIGH_STRESS) toughR.push(`Flow ${fmt(cfs)} cfs exceeds high-stress threshold (${fmt(FLOW_HIGH_STRESS)} cfs)`);
+  if (change24h > 3000)       toughR.push(`Flow rising rapidly (+${fmt(change24h)} cfs in 24h)`);
+  if (m >= 11 || m <= 3)      toughR.push('Winter period — fish nearly stationary in deep pools');
+  if (toughR.length) {
+    return {
+      signal: 'TOUGH', color: '#ef4444', reasons: toughR,
+      tip: 'Fish deep slack-current pools. Minimal movement expected. Very slow presentations only.',
+    };
+  }
+
+  // GOOD
+  const goodR = [];
+  if (hasTemp && ((tempC >= 10 && tempC < 15) || (tempC > 24 && tempC <= 27)))
+    goodR.push(`Temp ${tStr} in transitional range`);
+  if (cfs >= FLOW_YEAR_CLASS && cfs <= FLOW_HIGH_STRESS && Math.abs(change24h) < 2000)
+    goodR.push(`Flow ${fmt(cfs)} cfs elevated but stable`);
+  if (m === 5 || m === 10) goodR.push('Peak migration month — fish aggressive and mobile');
+  if (!goodR.length) {
+    goodR.push(`Flow ${fmt(cfs)} cfs within normal range`);
+    if (tStr) goodR.push(`Air temp proxy ${tStr}`);
+  }
+  if (harvestClosed) goodR.push('MN harvest season closed (catch-and-release permitted)');
+
+  let tip;
+  if (m >= 4 && m <= 5 || season === 'spawn')
+    tip = 'Spawn migration underway. Work Beaver Islands area eddies. Handle fish quickly — they may be on nests.';
+  else if (m === 10 || season === 'fall')
+    tip = 'Fall migration — fish moving up to 27 km. Work deep eddies and runs. Fish feeding aggressively before winter.';
+  else
+    tip = 'Morning and evening: shallow cobble runs. Mid-day: deeper pool/eddy structure.';
+
+  return { signal: 'GOOD', color: '#eab308', reasons: goodR, tip };
+}
+
+// ── FLOW PROJECTION ─────────────────────────────────────────────────────────
+function linearTrend(vals) {
+  const n = vals.length;
+  if (n < 2) return 0;
+  const xm = (n - 1) / 2, ym = vals.reduce((a, b) => a + b, 0) / n;
+  let num = 0, den = 0;
+  for (let i = 0; i < n; i++) { num += (i - xm) * (vals[i] - ym); den += (i - xm) ** 2; }
+  return den === 0 ? 0 : num / den;
+}
+function gauss(x, mu, sigma) { return Math.exp(-0.5 * ((x - mu) / sigma) ** 2); }
+
+function projectFlow(readings, forecastDays) {
+  const now = Date.now(), cutoff = now - 72 * 3600000;
+  const recent = readings.filter(r => r.ts >= cutoff && r.cfs != null).map(r => r.cfs);
+  const baseline = recent.length > 0 ? recent[recent.length - 1]
+    : (readings.length > 0 ? (readings[readings.length - 1].cfs ?? 6000) : 6000);
+  const dailyTrend = recent.length > 1 ? linearTrend(recent) * 96 : 0;
+
+  return forecastDays.slice(0, 7).map((day, i) => {
+    const offset = i + 1;
+    let precip = 0;
+    for (let j = 0; j <= i; j++) {
+      const p = forecastDays[j].precipIn || 0;
+      if (p > 0.05) precip += p * 8000 * gauss(offset - j, 3, 1.5);
+    }
+    return {
+      date: day.date,
+      projected: Math.round(Math.max(500, baseline + dailyTrend * offset + precip)),
+      confidence: offset <= 2 ? 'high' : offset <= 4 ? 'medium' : 'low',
+    };
+  });
+}
+
+// ── USGS FETCH ───────────────────────────────────────────────────────────────
+async function fetchUSGS() {
+  const path = '/nwis/iv/?sites=05270700&parameterCd=00060,00065&format=json&period=P7D';
+  const hosts = ['https://api.waterdata.usgs.gov', 'https://waterservices.usgs.gov'];
+  let data, lastErr;
+  for (const host of hosts) {
+    try {
+      const res = await fetch(host + path);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const json = await res.json();
+      if (!json?.value?.timeSeries) throw new Error('unexpected format');
+      data = json; break;
+    } catch (e) { lastErr = e; }
+  }
+  if (!data) throw lastErr;
+  const byTs = {};
+  for (const ts of data.value.timeSeries) {
+    const code = ts.variable.variableCode[0].value;
+    for (const v of ts.values[0].value) {
+      const t = new Date(v.dateTime).getTime();
+      if (!byTs[t]) byTs[t] = { ts: t, cfs: null, ft: null };
+      const val = parseFloat(v.value);
+      if (!isNaN(val)) {
+        if (code === '00060') byTs[t].cfs = val;
+        else if (code === '00065') byTs[t].ft = val;
+      }
+    }
+  }
+  return Object.values(byTs).sort((a, b) => a.ts - b.ts);
+}
+
+// ── WEATHER FETCH (Open-Meteo) ───────────────────────────────────────────────
+async function fetchWeather() {
+  const url = 'https://api.open-meteo.com/v1/forecast' +
+    '?latitude=45.5608&longitude=-94.1625' +
+    '&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,weathercode' +
+    '&timezone=America%2FChicago&forecast_days=7';
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('Open-Meteo ' + res.status);
+  const d = await res.json();
+  const wc = d.daily.weathercode ?? d.daily.weather_code ?? [];
+  return d.daily.time.map((date, i) => ({
+    date,
+    maxTempC: d.daily.temperature_2m_max[i],
+    minTempC: d.daily.temperature_2m_min[i],
+    precipPct: d.daily.precipitation_probability_max[i],
+    precipIn: (d.daily.precipitation_sum[i] ?? 0) / 25.4,
+    weatherCode: wc[i] ?? 0,
+  }));
+}
+
+// ── STATE ────────────────────────────────────────────────────────────────────
+let readings = [], forecast = [], projection = [];
+let chartInst = null;
+
+// ── CHART ────────────────────────────────────────────────────────────────────
+const refAreasPlugin = {
+  id: 'refAreas',
+  beforeDraw(c) {
+    const { ctx, chartArea: ca, scales: { y } } = c;
+    if (!ca || !y) return;
+    const w = ca.right - ca.left;
+    ctx.save();
+    const bands = [
+      [FLOW_SPAWN_LOW,  FLOW_SPAWN_HIGH,  'rgba(34,197,94,0.1)'],
+      [FLOW_SPAWN_HIGH, FLOW_HIGH_STRESS, 'rgba(234,179,8,0.06)'],
+      [FLOW_HIGH_STRESS, Infinity,        'rgba(239,68,68,0.09)'],
+    ];
+    for (const [lo, hi, color] of bands) {
+      const top = y.getPixelForValue(Math.min(hi, y.max));
+      const bot = y.getPixelForValue(Math.max(lo, y.min));
+      if (bot > top) { ctx.fillStyle = color; ctx.fillRect(ca.left, top, w, bot - top); }
+    }
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1;
+    for (const [val, col] of [[FLOW_SPAWN_LOW, 'rgba(34,197,94,.35)'], [FLOW_HIGH_STRESS, 'rgba(239,68,68,.35)']]) {
+      if (val >= y.min && val <= y.max) {
+        const py = y.getPixelForValue(val);
+        ctx.strokeStyle = col;
+        ctx.beginPath(); ctx.moveTo(ca.left, py); ctx.lineTo(ca.right, py); ctx.stroke();
+      }
+    }
+    ctx.setLineDash([]); ctx.restore();
+  }
+};
+
+function initChart() {
+  const canvas = document.getElementById('flow-chart');
+  if (!canvas || !window.Chart) return;
+  chartInst = new Chart(canvas.getContext('2d'), {
+    type: 'line',
+    plugins: [refAreasPlugin],
+    data: { labels: [], datasets: [
+      { label: 'Actual', data: [], borderColor: '#38bdf8', borderWidth: 2,
+        pointRadius: 0, fill: false, tension: 0.3 },
+      { label: 'Projected', data: [], borderColor: '#818cf8', borderWidth: 2,
+        borderDash: [6, 3], pointRadius: 3, pointBackgroundColor: '#818cf8', fill: false, tension: 0.2 },
+    ]},
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#152040', borderColor: '#263d6b', borderWidth: 1,
+          titleColor: '#dde6f5', bodyColor: '#7a9abf',
+          callbacks: {
+            label: ctx => ctx.raw == null ? null : fmt(ctx.raw) + ' cfs',
+          }
+        },
+      },
+      scales: {
+        x: {
+          ticks: { color: '#7a9abf', font: { size: 10 }, maxTicksLimit: 9, maxRotation: 0 },
+          grid: { color: 'rgba(255,255,255,0.05)' },
+          border: { color: 'rgba(255,255,255,0.1)' },
+        },
+        y: {
+          min: 0,
+          ticks: { color: '#7a9abf', font: { size: 10 }, callback: v => v >= 1000 ? (v/1000).toFixed(0)+'k' : v },
+          grid: { color: 'rgba(255,255,255,0.05)' },
+          border: { color: 'rgba(255,255,255,0.1)' },
+        },
+      },
+    },
+  });
+}
+
+function updateChart() {
+  if (!chartInst || !readings.length) return;
+
+  // Downsample actual to hourly
+  const sampled = [];
+  let lastTs = 0;
+  for (const r of readings) {
+    if (r.cfs == null) continue;
+    if (r.ts - lastTs >= 3600000) { sampled.push(r); lastTs = r.ts; }
+  }
+
+  const xLabels = sampled.map(r =>
+    new Date(r.ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric' })
+  );
+  const yActual = sampled.map(r => r.cfs);
+  const projLabels = projection.map(p =>
+    new Date(p.date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  );
+  const allLabels = [...xLabels, ...projLabels];
+  const nA = xLabels.length;
+
+  const actData = [...yActual, ...Array(projLabels.length).fill(null)];
+  const projData = Array(nA).fill(null);
+  if (nA > 0) projData[nA - 1] = yActual[yActual.length - 1]; // connect
+  projData.push(...projection.map(p => p.projected));
+
+  chartInst.data.labels = allLabels;
+  chartInst.data.datasets[0].data = actData;
+  chartInst.data.datasets[1].data = projData;
+  chartInst.update('none');
+}
+
+// ── RENDER ───────────────────────────────────────────────────────────────────
+function renderCondition() {
+  const card = document.getElementById('condition-card');
+  if (!card || !readings.length) return;
+  const latest = readings[readings.length - 1];
+  const cfs = latest.cfs ?? 0;
+  const today = new Date().toISOString().substring(0, 10);
+  const todayFc = forecast.find(f => f.date === today);
+  let tempC = null;
+  if (todayFc && todayFc.maxTempC != null && todayFc.minTempC != null)
+    tempC = (todayFc.maxTempC + todayFc.minTempC) / 2;
+  const cutoff24 = Date.now() - 86400000;
+  const old24 = readings.filter(r => r.ts <= cutoff24 && r.cfs != null).pop();
+  const change24 = old24 ? cfs - old24.cfs : 0;
+  const sig = computeSignal(cfs, tempC, new Date(), change24);
+  const em = { PRIME: '🟢', GOOD: '🟡', TOUGH: '🔴', CLOSED: '⚫' }[sig.signal] || '⚪';
+  card.innerHTML = `
+    <div class="badge-row">
+      <span class="badge-emoji">${em}</span>
+      <span class="badge-word" style="color:${sig.color}">${sig.signal}</span>
+    </div>
+    <ul class="reasons">${sig.reasons.map(r => `<li class="reason">${r}</li>`).join('')}</ul>
+    <div class="habitat-tip"><span class="tip-rod">🎣</span><span>${sig.tip}</span></div>
+  `;
+}
+
+function renderGage() {
+  if (!readings.length) return;
+  const latest = readings[readings.length - 1];
+  const cfs = latest.cfs, ft = latest.ft;
+  const cutoff24 = Date.now() - 86400000;
+  const old24 = readings.filter(r => r.ts <= cutoff24 && r.cfs != null).pop();
+  const change24 = old24 && cfs != null ? cfs - old24.cfs : null;
+  const trend = change24 == null ? '→' : change24 > 500 ? '↑' : change24 < -500 ? '↓' : '→';
+  const tCol = trend === '↑' ? '#ef4444' : trend === '↓' ? '#22c55e' : '#7a9abf';
+
+  const dEl = document.getElementById('discharge-val');
+  if (dEl) dEl.innerHTML = cfs != null
+    ? `${fmt(cfs)}<span class="gage-unit"> cfs</span><span class="trend-arrow" style="color:${tCol}">${trend}</span>`
+    : '—';
+
+  const gEl = document.getElementById('gage-val');
+  if (gEl) gEl.innerHTML = ft != null ? `${ft.toFixed(2)}<span class="gage-unit"> ft</span>` : '—';
+
+  const cEl = document.getElementById('discharge-change');
+  if (cEl && change24 != null) {
+    cEl.style.color = tCol;
+    cEl.textContent = `${change24 > 0 ? '+' : ''}${fmt(change24)} cfs vs 24h ago`;
+  }
+
+  const tEl = document.getElementById('gage-ts');
+  if (tEl && latest.ts) {
+    const d = new Date(latest.ts);
+    tEl.textContent = 'Updated: ' + d.toLocaleString('en-US', {
+      month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+    });
+  }
+}
+
+function renderWeather() {
+  const grid = document.getElementById('weather-grid');
+  if (!grid || !forecast.length) return;
+  grid.innerHTML = forecast.map(day => {
+    const watch = (day.precipPct || 0) >= 40;
+    return `
+      <div class="weather-day${watch ? ' watch' : ''}">
+        ${watch ? '<div class="watch-label">Flow Watch</div>' : ''}
+        <div class="wd-name">${dayLabel(day.date)}</div>
+        <div class="wd-icon">${wmoIcon(day.weatherCode)}</div>
+        <div class="wd-hi">${day.maxTempC != null ? Math.round(day.maxTempC)+'°' : '—'}</div>
+        <div class="wd-lo">${day.minTempC != null ? Math.round(day.minTempC)+'°' : '—'}</div>
+        <div class="wd-precip${watch ? ' hi' : ''}">💧 ${day.precipPct != null ? Math.round(day.precipPct)+'%' : '—'}</div>
+        ${day.precipIn > 0.05 ? `<div class="wd-amt">~${day.precipIn.toFixed(2)}"</div>` : ''}
+        ${watch ? '<div class="wd-lag">+2–4d lag</div>' : ''}
+      </div>`;
+  }).join('');
+}
+
+function renderDNR() {
+  const season = getSeason(new Date());
+  const content = {
+    spawn: {
+      icon: '🥚', title: 'Spawning Season', window: 'March 28 – June 14', color: '#22c55e',
+      items: [
+        'Beaver Islands area (downstream of St. Cloud Dam) is critical spawning habitat.',
+        'Ideal spawning flow: 5,297–7,063 cfs. Below 5,297 cfs risks nest abandonment.',
+        'Active spawn migration begins at 12.6°C. Earliest movement recorded at 6.7°C.',
+        'Fish staging in eddies, backwaters, and lee of islands on gravel/sand substrate.',
+        'May sees peak movement (342.8 m/day mean) — fish highly mobile.',
+      ],
+      tactic: 'Post artificials in eddies and backwater entrances. Light wire hooks for quick release. Fish may be guarding nests — minimize fight time.',
+    },
+    summer: {
+      icon: '☀️', title: 'Summer Peak Activity', window: 'June – early September', color: '#38bdf8',
+      items: [
+        'Primary habitat: eddies (33%) and runs (25%) on cobble/gravel substrate.',
+        'Mean depth 1.27m — shallower morning/evening (1.06–1.13m), deeper mid-day.',
+        'Water temps 15–24°C produce peak feeding activity.',
+        'Fish are resident and relatively stationary compared to spring/fall.',
+        'Best angling window: 2–3 hours after sunrise and before sunset.',
+      ],
+      tactic: 'Morning/evening: wade shallow cobble runs with topwater or swing soft plastics downstream. Mid-day: anchor on deep eddy seams. Work the current transitions.',
+    },
+    fall: {
+      icon: '🍂', title: 'Fall Migration', window: 'September 12 – November 29', color: '#f97316',
+      items: [
+        'Fish begin moving to winter areas when water temps drop to 12.2°C (Oct 17–18 in study).',
+        'October mean movement: 247.2 m/day — fish aggressive and feeding hard before winter.',
+        'Migration distances up to 27 km documented — fish actively relocating.',
+        'Target transition areas: deep runs and main channel eddies near wintering pools.',
+        'Catch-and-release still excellent — fish actively hunting before winter dormancy.',
+      ],
+      tactic: 'Work jigs and tube baits in deep main-channel eddies and run/pool transitions. Fish are actively feeding — larger presentations often draw strikes.',
+    },
+    winter: {
+      icon: '❄️', title: 'Winter / Inactive Period', window: 'November – late March', color: '#7a9abf',
+      items: [
+        'Fish nearly stationary in deep slack-current pools (61–67% pool use Jan–Mar).',
+        'Mean depth increases to 1.88m; silt/sand substrate in deep wintering pools.',
+        'Below 4°C water temps: essentially inactive. Metabolism greatly reduced.',
+        'December mean movement: <41.9 m/day — minimal relocation.',
+        'MN harvest season closed — catch-and-release permitted, handle minimally.',
+      ],
+      tactic: 'If fishing catch-and-release: target the deepest slack pools near main channel. Extremely slow presentations. Minimize handling — cold-water stress recovery is slow.',
+    },
+  }[season];
+
+  const q = id => document.getElementById(id);
+  q('dnr-icon').textContent = content.icon;
+  q('dnr-title').textContent = content.title;
+  q('dnr-title').style.color = content.color;
+  q('dnr-window').textContent = content.window;
+  q('dnr-list').innerHTML = content.items.map(i => `<li class="dnr-item">${i}</li>`).join('');
+  q('dnr-tactic').innerHTML = `<strong>Tactic:</strong> ${content.tactic}`;
+}
+
+function showError(msg) {
+  const el = document.getElementById('error-banner');
+  if (!el) return;
+  if (msg) { el.textContent = '⚠️ ' + msg; el.hidden = false; }
+  else el.hidden = true;
+}
+
+// ── LOAD ─────────────────────────────────────────────────────────────────────
+let loading = false;
+
+async function loadData() {
+  if (loading) return;
+  loading = true;
+  const icon = document.getElementById('refresh-icon');
+  const btn = document.getElementById('refresh-btn');
+  if (icon) icon.classList.add('spinning');
+  if (btn) btn.disabled = true;
+
+  const errors = [];
+  try { readings = await fetchUSGS(); }
+  catch (e) { errors.push('USGS unavailable'); console.error(e); }
+
+  try { forecast = await fetchWeather(); }
+  catch (e) { errors.push('Weather unavailable'); console.error(e); }
+
+  if (readings.length && forecast.length) projection = projectFlow(readings, forecast);
+
+  showError(errors.length ? errors.join(' · ') + ' — showing available data' : null);
+  renderCondition();
+  renderGage();
+  renderWeather();
+  updateChart();
+
+  loading = false;
+  if (icon) icon.classList.remove('spinning');
+  if (btn) btn.disabled = false;
+}
+
+// ── INIT ──────────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  renderDNR();
+  initChart();
+  loadData();
+  document.getElementById('refresh-btn')?.addEventListener('click', loadData);
+  setInterval(loadData, 10 * 60 * 1000);
+});
+</script>
