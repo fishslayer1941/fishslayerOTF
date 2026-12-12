@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Achigan River App</title>
-<meta name="claude:search" content="Minnesota fishing conditions dashboard with tabs for Upper Mississippi smallmouth at St. Cloud, Driftless trout streams (Root and Whitewater rivers) and North Shore steelhead and coaster brook trout (Knife, Beaver and Brule rivers). Shows live USGS flow, a flow chart with projection, solunar major and minor periods with moon phase, barometric pressure trend, a 7-day forecast, a PRIME/GOOD/TOUGH fishing signal, seasonal fly pattern recommendations and regional fly shop contacts. Also called a river conditions app, fly fishing report or trout stream tracker.">
+<meta name="claude:search" content="Minnesota fishing conditions dashboard with tabs for smallmouth on the Upper Mississippi at St. Cloud and the Rum River, Driftless trout streams (Root and Whitewater rivers) and North Shore steelhead and coaster brook trout (Knife, Beaver and Brule rivers). Shows live USGS or NOAA flow, a flow chart with the official NWS river forecast where available, solunar major and minor periods with moon phase, barometric pressure trend, a 7-day forecast, a PRIME/GOOD/TOUGH fishing signal, seasonal fly pattern recommendations and regional fly shop contacts. Also called a river conditions app, fly fishing report or trout stream tracker.">
 <meta name="claude:viewport-fit-sides" content="cover">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -350,6 +350,7 @@ footer p + p { margin-top: 3px; opacity: 0.6; }
 .badge-note { font-size: 0.72rem; color: var(--muted); margin: -8px 0 12px; }
 .gage-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .gage-grid.three .gage-value { font-size: 1.6rem; }
+.gage-footer { flex-wrap: wrap; gap: 4px 12px; }
 .gage-pct { font-size: 0.75rem; color: var(--muted); margin-bottom: 10px; }
 
 /* ── Solunar ───────────────────────────────────────────────── */
@@ -463,16 +464,16 @@ footer p + p { margin-top: 3px; opacity: 0.6; }
     <div class="gage-pct" id="gage-pct"></div>
     <div class="gage-footer">
       <span id="gage-ts">Loading…</span>
-      <span><span id="usgs-wrap"><a id="gage-link" href="https://waterdata.usgs.gov/" target="_blank" rel="noopener noreferrer">USGS ↗</a> · </span><a id="dnr-link" href="https://www.dnr.state.mn.us/waters/csg/index.html" target="_blank" rel="noopener noreferrer">MN DNR ↗</a></span>
+      <span><span id="usgs-wrap"><a id="gage-link" href="https://waterdata.usgs.gov/" target="_blank" rel="noopener noreferrer">USGS ↗</a> · </span><span id="nws-wrap"><a id="nws-link" href="https://water.noaa.gov/" target="_blank" rel="noopener noreferrer">NWS ↗</a> · </span><a id="dnr-link" href="https://www.dnr.state.mn.us/waters/csg/index.html" target="_blank" rel="noopener noreferrer">MN DNR ↗</a></span>
     </div>
   </div>
 
   <!-- Flow Chart -->
   <div class="card" id="chart-card">
-    <div class="section-label">Flow — 7-day history + 7-day projection</div>
+    <div class="section-label">Flow — 7-day history + forecast</div>
     <div class="chart-meta">
       <div class="legend-item"><span class="legend-line actual"></span>Actual</div>
-      <div class="legend-item"><span class="legend-line projected"></span>Projected (rough)</div>
+      <div class="legend-item"><span class="legend-line projected"></span><span id="proj-legend">Projected (rough)</span></div>
     </div>
     <div class="chart-wrap"><canvas id="flow-chart"></canvas></div>
     <div class="chart-bands-row" id="bands-row"></div>
@@ -560,23 +561,31 @@ footer p + p { margin-top: 3px; opacity: 0.6; }
 // with data in the last 48 h is used (several MN gauges are seasonal or retired).
 // ════════════════════════════════════════════════════════════════════════════
 const REGIONS = [
-  { id: 'miss',      name: 'Upper Miss',  sub: 'Smallmouth', spots: ['stcloud'] },
+  { id: 'miss',      name: 'Smallmouth',  sub: 'Miss · Rum', spots: ['stcloud', 'rum'] },
   { id: 'driftless', name: 'Driftless',   sub: 'SE MN trout', spots: ['root', 'whitewater'] },
   { id: 'north',     name: 'North Shore', sub: 'Steelhead · coasters', spots: ['knife', 'beaver', 'brule'] },
 ];
 const SPOTS = {
   stcloud: {
     region: 'miss', name: 'Mississippi · St. Cloud', short: 'St. Cloud',
-    species: 'smb', lat: 45.5608, lon: -94.1625, tz: 'America/Chicago',
-    gauges: [{ id: '05270700', name: 'Mississippi R. at St. Cloud' }],
+    species: 'smb', altena: true, lat: 45.5608, lon: -94.1625, tz: 'America/Chicago',
+    gauges: [{ id: '05270700', nws: 'SCOM5', name: 'Mississippi R. at St. Cloud' }],
     hydro: { model: 'trend', perIn: () => 8000, lag: 3, sigma: 1.5 },
     rainNote: 'Rain raises flow +2–4 days later',
+  },
+  rum: {
+    region: 'miss', name: 'Rum River · St. Francis–Anoka', short: 'Rum River',
+    species: 'smb', lat: 45.3277, lon: -93.3725, tz: 'America/Chicago',
+    gauges: [{ id: '05286000', nws: 'STFM5', name: 'Rum R. near St. Francis' }],
+    hydro: { model: 'recess', perIn: b => Math.max(b, 500) * 1.5, lag: 2, sigma: 1, tau: 3 },
+    rainNote: 'St. Francis–Anoka · Rain raises the Rum +1–3 days later',
   },
   root: {
     region: 'driftless', name: 'Root River', short: 'Root River',
     species: 'driftless', lat: 43.7208, lon: -91.9768, tz: 'America/Chicago',
     gauges: [
-      { id: '05385000', name: 'Root R. near Houston' },
+      { id: '05385000', nws: 'HOUM5', name: 'Root R. near Houston' },
+      { id: '05384350', nws: 'RSFM5', name: 'Root R. above Rushford' },
       { id: '05384000', name: 'Root R. near Lanesboro' },
     ],
     hydro: { model: 'recess', perIn: b => Math.max(b, 300) * 2.0, lag: 1.2, sigma: 0.8, tau: 2.5 },
@@ -832,6 +841,35 @@ function percentileOf(v, s) {
 const COL = { PRIME: '#22c55e', GOOD: '#eab308', TOUGH: '#ef4444' };
 
 // Upper Miss smallmouth — Altena 2003 (unchanged logic)
+function signalSMBRiver(fc, airC, d) {
+  const m = d.getMonth() + 1, pc = fc.pctile, pct = Math.round(fc.pct24 * 100);
+  const tempC = fc.waterC ?? airC;
+  const tSrc = fc.waterC != null ? 'Water temp' : 'Air temp proxy';
+  const tStr = tempC != null ? `${tempC.toFixed(1)}°C` : null;
+  const pcTxt = pc != null ? ` (~${ord(pc)} pct for date)` : '';
+  const high = (pc != null && pc >= 90) || fc.ratio >= 2 || fc.pct24 >= 0.25;
+  const tough = [];
+  if (tempC != null && tempC < 10) tough.push(`${tSrc} ${tStr} below 10°C — low smallmouth activity`);
+  if (tempC != null && tempC > 28) tough.push(`${tSrc} ${tStr} above 28°C — heat stress`);
+  if (high) tough.push(fc.pct24 >= 0.25 ? `Flow up ${pct}% in 24h — rising and dirty` : `Flow ${fmt(fc.cfs)} cfs is high${pcTxt}`);
+  if (m >= 11 || m <= 3) tough.push('Winter period — fish nearly stationary in deep pools');
+  if (tough.length) return { signal: 'TOUGH', reasons: tough,
+    tip: high ? 'Wait for the river to crest and start dropping, then fish slack water behind islands and bridge piers.'
+              : 'Deep, slow pools only. Very slow presentations near the bottom.' };
+  const normal = pc == null || (pc >= 15 && pc <= 80);
+  if (tempC != null && tempC >= 15 && tempC <= 24 && m >= 6 && m <= 9 && normal && fc.pct24 < 0.1) {
+    return { signal: 'PRIME', reasons: [`${tSrc} ${tStr} in optimal range (15–24°C)`, `Flow ${fmt(fc.cfs)} cfs, steady${pcTxt}`, 'Peak summer activity window'],
+      tip: 'Wade riffle-to-run transitions and boulder pockets at dawn/dusk; mid-day work the deeper outside bends and eddies below islands.' };
+  }
+  const good = [`Flow ${fmt(fc.cfs)} cfs, ${fc.pct24 >= 0 ? '+' : ''}${pct}% in 24h${pcTxt}`];
+  if (pc != null && pc < 15) good.push('Low, clear water — fish early/late with longer leaders; fish hold in the deeper runs');
+  if (tStr) good.push(`${tSrc} ${tStr}`);
+  if (m === 5 || m === 10) good.push('Migration month — fish mobile and feeding');
+  const tip = (m === 4 || m === 5) ? 'Pre-spawn fish slide into slower, warmer side channels and backwaters — slow crayfish and leech patterns.'
+    : (m >= 9) ? 'Fall: fish gather in deeper pools and outside bends — sinking line and baitfish patterns.'
+    : 'Morning/evening: shallow riffles and boulder runs. Mid-day: shaded banks and deeper runs.';
+  return { signal: 'GOOD', reasons: good, tip };
+}
 function signalSMB(fc, airC, d) {
   const cfs = fc.cfs, change24h = fc.change24;
   const m = d.getMonth() + 1, season = getSeason(d);
@@ -974,7 +1012,7 @@ function shoreTip(s, hot) {
 }
 
 function computeSignal(spot, fc, airC, d, fcst, nudge) {
-  const base = spot.species === 'smb' ? signalSMB(fc, airC, d)
+  const base = spot.species === 'smb' ? (spot.altena ? signalSMB(fc, airC, d) : signalSMBRiver(fc, airC, d))
     : spot.species === 'driftless' ? signalDriftless(fc, airC, d)
     : signalNorthShore(fc, airC, d, fcst);
   let signal = base.signal, note = '';
@@ -1065,6 +1103,35 @@ async function fetchUSGS(spot) {
   throw new Error('no gauge reporting in last 48 h');
 }
 
+// NOAA National Water Prediction Service — observed flow fallback + official NWS forecasts.
+// Identifier is the NWS location id (LID) when known, else the USGS site number.
+const NWPS = 'https://api.water.noaa.gov/nwps/v1/gauges/';
+async function fetchNWPS(g) {
+  const res = await fetch(NWPS + encodeURIComponent(g.nws || g.id) + '/stageflow');
+  if (!res.ok) throw new Error('NWPS HTTP ' + res.status);
+  const j = await res.json();
+  const parse = blk => {
+    if (!blk || !Array.isArray(blk.data)) return [];
+    const mult = /kcfs/i.test(blk.secondaryUnits || '') ? 1000 : 1;
+    const ok = v => typeof v === 'number' && v > -999;
+    return blk.data.map(d => ({ ts: Date.parse(d.validTime), ft: ok(d.primary) ? d.primary : null,
+      cfs: ok(d.secondary) ? d.secondary * mult : null, wt: null })).filter(r => !isNaN(r.ts)).sort((a, b) => a.ts - b.ts);
+  };
+  return { observed: parse(j.observed), forecast: parse(j.forecast) };
+}
+async function flowFromNWPS(spot) {
+  const fresh = Date.now() - 48 * 3600000, from = Date.now() - 7 * 864e5;
+  for (const g of spot.gauges) {
+    try {
+      const nw = await fetchNWPS(g);
+      const rows = nw.observed.filter(r => r.ts >= from);
+      const q = rows.filter(r => r.cfs != null);
+      if (q.length && q[q.length - 1].ts >= fresh) return { gauge: g, readings: rows, nwps: nw };
+    } catch (e) { console.warn('NWPS', g.id, e); }
+  }
+  throw new Error('no NOAA gauge reporting');
+}
+
 const statsCache = {};
 async function fetchStats(siteId) {
   if (siteId in statsCache) return statsCache[siteId];
@@ -1116,7 +1183,7 @@ async function fetchWeather(spot) {
 // STATE
 // ════════════════════════════════════════════════════════════════════════════
 let spotId = 'stcloud';
-let S = { readings: [], gauge: null, daily: [], forecast: [], hourly: [], projection: [], stats: null, fc: null, press: null, sol: [] };
+let S = { readings: [], gauge: null, source: 'USGS', official: [], daily: [], forecast: [], hourly: [], projection: [], stats: null, fc: null, press: null, sol: [] };
 let flowChart = null, pressChart = null;
 let loadSeq = 0;
 
@@ -1130,7 +1197,7 @@ const tooltipStyle = { backgroundColor: '#152040', borderColor: '#263d6b', borde
 
 function flowBands() {
   const spot = SPOTS[spotId];
-  if (spot.species === 'smb') return [
+  if (spot.altena) return [
     [FLOW_SPAWN_LOW, FLOW_SPAWN_HIGH, 'rgba(34,197,94,0.1)', '#22c55e', `Ideal ${fmt(FLOW_SPAWN_LOW)}–${fmt(FLOW_SPAWN_HIGH)} cfs`],
     [FLOW_SPAWN_HIGH, FLOW_HIGH_STRESS, 'rgba(234,179,8,0.06)', '#eab308', `Elevated ${fmt(FLOW_SPAWN_HIGH)}–${fmt(FLOW_HIGH_STRESS)} cfs`],
     [FLOW_HIGH_STRESS, Infinity, 'rgba(239,68,68,0.09)', '#ef4444', `>${fmt(FLOW_HIGH_STRESS)} cfs stress`],
@@ -1215,9 +1282,12 @@ function updateFlowChart() {
   const xLabels = sampled.map(r => new Date(r.ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric' }));
   // Densify daily projection (noon points) to hourly so it gets equal time width on the axis.
   const proj = [];
-  if (sampled.length && S.projection.length) {
-    const knots = [{ t: sampled[sampled.length - 1].ts, v: sampled[sampled.length - 1].cfs },
-      ...S.projection.map(p => ({ t: new Date(p.date + 'T12:00:00').getTime(), v: p.projected }))];
+  const useNWS = S.official.length > 0;
+  $('proj-legend').textContent = useNWS ? 'NWS official forecast' : 'Projected (rough)';
+  const fcKnots = useNWS ? S.official.map(r => ({ t: r.ts, v: r.cfs }))
+    : S.projection.map(p => ({ t: new Date(p.date + 'T12:00:00').getTime(), v: p.projected }));
+  if (sampled.length && fcKnots.length) {
+    const knots = [{ t: sampled[sampled.length - 1].ts, v: sampled[sampled.length - 1].cfs }, ...fcKnots];
     for (let t = knots[0].t + 3600000; t <= knots[knots.length - 1].t; t += 3600000) {
       let k = 1;
       while (k < knots.length - 1 && knots[k].t < t) k++;
@@ -1319,6 +1389,9 @@ function renderGage() {
   if (gid) { link.href = `https://waterdata.usgs.gov/monitoring-location/${gid}/`; link.textContent = `USGS ${gid} ↗`; }
   const dnr = dnrLink(spot), dl = $('dnr-link');
   dl.href = dnr.href; dl.textContent = dnr.short;
+  const nl = $('nws-link'), ng = g || spot.gauges[0];
+  $('nws-wrap').hidden = !ng;
+  if (ng) { nl.href = `https://water.noaa.gov/gauges/${(ng.nws || ng.id).toLowerCase()}`; nl.textContent = `NWS ${ng.nws || ''} ↗`.replace('  ', ' '); }
   if (!g && spot.dnr) $('gage-label').textContent = `Current conditions · ${spot.dnr.name}`;
   if (!fc) {
     ['discharge-val', 'gage-val'].forEach(id => $(id).textContent = '—');
@@ -1330,7 +1403,7 @@ function renderGage() {
     $('gage-ts').textContent = spot.gauges.length ? 'No recent gauge data' : 'Flow: see MN DNR link';
     return;
   }
-  const big = Math.abs(fc.change24) > Math.max(500, fc.cfs * 0.1) * (spot.species === 'smb' ? 1 : 0.5);
+  const big = Math.abs(fc.change24) > Math.max(500, fc.cfs * 0.1) * (spot.altena ? 1 : 0.5);
   const trend = !big ? '→' : fc.change24 > 0 ? '↑' : '↓';
   const tCol = trend === '↑' ? '#ef4444' : trend === '↓' ? '#22c55e' : '#7a9abf';
   $('discharge-val').innerHTML = `${fmt(fc.cfs)}<span class="gage-unit"> cfs</span><span class="trend-arrow" style="color:${tCol}">${trend}</span>`;
@@ -1351,7 +1424,15 @@ function renderGage() {
   $('gage-pct').textContent = fc.pctile != null
     ? `~${ord(fc.pctile)} percentile for ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} (USGS daily stats, median ${fmt(fc.stats.p50)} cfs) · 7-day range ${fmt(fc.min7)}–${fmt(fc.max7)} cfs`
     : `7-day range ${fmt(fc.min7)}–${fmt(fc.max7)} cfs`;
-  $('gage-ts').textContent = 'Updated: ' + new Date(fc.ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+  if (S.official.length) {
+    const pk = S.official.reduce((a, b) => (b.cfs > a.cfs ? b : a));
+    const last = S.official[S.official.length - 1];
+    const dstr = t => new Date(t).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    $('gage-pct').textContent += pk.cfs > fc.cfs * 1.05
+      ? ` · NWS forecast: up to ${fmt(pk.cfs)} cfs by ${dstr(pk.ts)}`
+      : ` · NWS forecast: ${fmt(last.cfs)} cfs by ${dstr(last.ts)}`;
+  }
+  $('gage-ts').textContent = (S.source === 'NOAA' ? 'NOAA obs · ' : '') + 'Updated: ' + new Date(fc.ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
 }
 
 function computeSolunar() {
@@ -1601,10 +1682,9 @@ function renderFlies() {
 // ── FLY SHOPS (verified via shop sites / business listings, Dec 2026) ───────
 const SHOPS = {
   miss: {
-    note: 'No dedicated fly shop found in St. Cloud; the closest full fly shop is in the east Twin Cities metro (~90 mi).',
     list: [
-      { name: 'Bob Mitchell\'s Fly Shop', addr: '3459 Lake Elmo Ave N, Lake Elmo, MN 55042', phone: '651-770-5854', web: 'https://bobmitchellsflyshop.com',
-        note: 'Twin Cities\' oldest fly shop. A few listings give 3394 Lake Elmo Ave N.' },
+      { name: 'The Fly Angler (at Thorne Bros.)', addr: '10091 Central Ave NE, Blaine, MN 55434', phone: '763-572-3782', web: 'https://www.thornebros.com/pages/flyanglerlandingpage',
+        note: 'Full fly shop inside Thorne Bros. Custom Rod & Tackle; Bob Mitchell\'s Fly Shop joined it. ~15 mi from the lower Rum, ~60 mi from St. Cloud.' },
     ],
   },
   driftless: {
@@ -1637,7 +1717,9 @@ function renderShops() {
 
 function renderSeasonal() {
   const spot = SPOTS[spotId], set = SEASONAL[spot.species];
-  const c = set.data[set.key(new Date())];
+  const c0 = set.data[set.key(new Date())];
+  const c = spot.species === 'smb' && !spot.altena
+    ? { ...c0, items: c0.items.filter(i => !/cfs|Beaver Islands/.test(i)) } : c0;
   $('dnr-label').textContent = set.label;
   $('dnr-icon').textContent = c.icon;
   $('dnr-title').textContent = c.title;
@@ -1645,7 +1727,8 @@ function renderSeasonal() {
   $('dnr-window').textContent = c.window;
   $('dnr-list').innerHTML = c.items.map(i => `<li class="dnr-item">${esc(i)}</li>`).join('');
   $('dnr-tactic').innerHTML = `<strong>Tactic:</strong> ${esc(c.tactic)}`;
-  $('dnr-cite').textContent = set.cite;
+  $('dnr-cite').textContent = set.cite + (spot.species === 'smb' && !spot.altena
+    ? ' Altena\'s study reach (St. Cloud–Coon Rapids) takes in the Rum\'s mouth at Anoka; its seasonal patterns are applied to the Rum as an inference, and its Mississippi flow thresholds are not used.' : '');
 }
 
 // ── NAV ─────────────────────────────────────────────────────────────────────
@@ -1657,7 +1740,7 @@ function renderNav() {
     ? region.spots.map(id => `<button data-spot="${id}" aria-pressed="${id === spotId}">${SPOTS[id].short}</button>`).join('')
     : '';
   $('brand-sub').textContent = `${region.name} · ${spot.name}`;
-  $('foot-src').textContent = `${spot.gauges.length ? 'USGS ' + spot.gauges.map(g => g.id).join(' / ') + ' · USGS daily stats' : 'MN DNR CSG ' + spot.dnr.id} · Open-Meteo · on-device solunar`;
+  $('foot-src').textContent = `${spot.gauges.length ? 'USGS ' + spot.gauges.map(g => g.id).join(' / ') + ' · NOAA NWPS · USGS daily stats' : 'MN DNR CSG ' + spot.dnr.id} · Open-Meteo · on-device solunar`;
 }
 function selectSpot(id, push) {
   if (!SPOTS[id]) id = 'stcloud';
@@ -1665,7 +1748,7 @@ function selectSpot(id, push) {
   spotId = id;
   try { localStorage.setItem('achigan-spot', id); } catch (e) { /* storage unavailable */ }
   if (push && location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
-  S = { readings: [], gauge: null, daily: [], forecast: [], hourly: [], projection: [], stats: null, fc: null, press: null, sol: [] };
+  S = { readings: [], gauge: null, source: 'USGS', official: [], daily: [], forecast: [], hourly: [], projection: [], stats: null, fc: null, press: null, sol: [] };
   renderNav();
   renderSeasonal(); renderFlies(); renderShops();
   computeSolunar(); renderSolunar();
@@ -1685,8 +1768,20 @@ async function loadData() {
   const errors = [];
   const [usgs, wx] = await Promise.allSettled([fetchUSGS(spot), fetchWeather(spot)]);
   if (seq !== loadSeq) return; // user switched spots mid-load
+  let nwps = null;
+  S.source = 'USGS';
   if (usgs.status === 'fulfilled') { S.readings = usgs.value.readings; S.gauge = usgs.value.gauge; }
-  else { if (spot.gauges.length) errors.push('USGS flow unavailable'); console.error(usgs.reason); S.readings = []; S.gauge = null; }
+  else {
+    console.error(usgs.reason); S.readings = []; S.gauge = null;
+    if (spot.gauges.length) {
+      try {
+        const nf = await flowFromNWPS(spot);
+        if (seq !== loadSeq) return;
+        S.readings = nf.readings; S.gauge = nf.gauge; nwps = nf.nwps; S.source = 'NOAA';
+        errors.push('USGS unavailable — using NOAA/NWS observed flow');
+      } catch (e) { errors.push('Flow unavailable (USGS and NOAA)'); console.error(e); }
+    }
+  }
   if (wx.status === 'fulfilled') {
     const today = localISO(new Date());
     S.daily = wx.value.daily;
@@ -1694,9 +1789,14 @@ async function loadData() {
     S.hourly = wx.value.hourly;
   } else { errors.push('Weather unavailable'); console.error(wx.reason); }
 
-  if (S.gauge && spot.species !== 'smb') {
-    const st = await fetchStats(S.gauge.id);
+  S.official = [];
+  if (S.gauge) {
+    const nwP = nwps ? Promise.resolve(nwps) : fetchNWPS(S.gauge).catch(e => { console.warn('NWPS forecast', e); return null; });
+    const stP = spot.altena ? Promise.resolve(null) : fetchStats(S.gauge.id);
+    const [nw, st] = await Promise.all([nwP, stP]);
     if (seq !== loadSeq) return;
+    const now = Date.now();
+    S.official = nw ? nw.forecast.filter(r => r.cfs != null && r.ts > now) : [];
     const d = new Date();
     S.stats = st ? st[`${d.getMonth() + 1}-${d.getDate()}`] || null : null;
   }
