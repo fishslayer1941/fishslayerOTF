@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Achigan River App</title>
-<meta name="claude:search" content="Minnesota fishing conditions dashboard with tabs for Upper Mississippi smallmouth at St. Cloud, Driftless trout streams (Root and Whitewater rivers) and North Shore steelhead and brook trout (Knife and Beaver rivers). Shows live USGS flow, a flow chart with projection, solunar major and minor periods with moon phase, barometric pressure trend, a 7-day forecast and a PRIME/GOOD/TOUGH fishing signal. Also called a river conditions app, fly fishing report or trout stream tracker.">
+<meta name="claude:search" content="Minnesota fishing conditions dashboard with tabs for Upper Mississippi smallmouth at St. Cloud, Driftless trout streams (Root and Whitewater rivers) and North Shore steelhead and coaster brook trout (Knife, Beaver and Brule rivers). Shows live USGS flow, a flow chart with projection, solunar major and minor periods with moon phase, barometric pressure trend, a 7-day forecast, a PRIME/GOOD/TOUGH fishing signal, seasonal fly pattern recommendations and regional fly shop contacts. Also called a river conditions app, fly fishing report or trout stream tracker.">
 <meta name="claude:viewport-fit-sides" content="cover">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -376,6 +376,24 @@ footer p + p { margin-top: 3px; opacity: 0.6; }
 .press-meta { font-size: 0.75rem; color: var(--muted); margin-bottom: 8px; }
 .press-wrap { position: relative; height: 140px; }
 
+/* ── Flies & shops ─────────────────────────────────────────── */
+.fly-sub { font-size: 0.75rem; color: var(--muted); margin-bottom: 10px; }
+.fly-list { list-style: none; display: flex; flex-direction: column; }
+.fly {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px;
+  padding: 8px 0; border-bottom: 1px solid var(--border);
+}
+.fly:last-child { border-bottom: 0; }
+.fly-name { font-weight: 600; font-size: 0.9rem; }
+.fly-size { font-size: 0.8rem; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fly-when { grid-column: 1 / -1; font-size: 0.8rem; color: var(--muted); line-height: 1.4; }
+.shop { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.shop:last-of-type { border-bottom: 0; }
+.shop-name { font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 1rem; }
+.shop-note { font-size: 0.75rem; color: var(--muted); margin: 2px 0 6px; }
+.shop-row { font-size: 0.85rem; line-height: 1.6; }
+.shop-row a { display: inline-flex; align-items: center; min-height: 32px; }
+
 /* ── Responsive ────────────────────────────────────────────── */
 @media (max-width: 400px) {
   .badge-word { font-size: 2rem; }
@@ -445,7 +463,7 @@ footer p + p { margin-top: 3px; opacity: 0.6; }
     <div class="gage-pct" id="gage-pct"></div>
     <div class="gage-footer">
       <span id="gage-ts">Loading…</span>
-      <a id="gage-link" href="https://waterdata.usgs.gov/" target="_blank" rel="noopener noreferrer">USGS ↗</a>
+      <span><span id="usgs-wrap"><a id="gage-link" href="https://waterdata.usgs.gov/" target="_blank" rel="noopener noreferrer">USGS ↗</a> · </span><a id="dnr-link" href="https://www.dnr.state.mn.us/waters/csg/index.html" target="_blank" rel="noopener noreferrer">MN DNR ↗</a></span>
     </div>
   </div>
 
@@ -512,6 +530,21 @@ footer p + p { margin-top: 3px; opacity: 0.6; }
     <div class="dnr-cite" id="dnr-cite"></div>
   </div>
 
+  <!-- Recommended flies -->
+  <div class="card" id="fly-card">
+    <div class="section-label" id="fly-label">Recommended flies</div>
+    <div class="fly-sub" id="fly-sub"></div>
+    <ul class="fly-list" id="fly-list"></ul>
+    <div class="fine" id="fly-cite"></div>
+  </div>
+
+  <!-- Fly shops -->
+  <div class="card" id="shop-card">
+    <div class="section-label">Regional fly shops · call for current conditions</div>
+    <div id="shop-list"></div>
+    <div class="fine">Addresses and phone numbers were checked against shop sites and business listings in Dec 2026. Listings sometimes disagree, so confirm hours before you drive.</div>
+  </div>
+
 </main>
 
 <footer>
@@ -529,7 +562,7 @@ footer p + p { margin-top: 3px; opacity: 0.6; }
 const REGIONS = [
   { id: 'miss',      name: 'Upper Miss',  sub: 'Smallmouth', spots: ['stcloud'] },
   { id: 'driftless', name: 'Driftless',   sub: 'SE MN trout', spots: ['root', 'whitewater'] },
-  { id: 'north',     name: 'North Shore', sub: 'Steelhead · brookies', spots: ['knife', 'beaver'] },
+  { id: 'north',     name: 'North Shore', sub: 'Steelhead · coasters', spots: ['knife', 'beaver', 'brule'] },
 ];
 const SPOTS = {
   stcloud: {
@@ -575,6 +608,14 @@ const SPOTS = {
     ],
     hydro: { model: 'recess', perIn: b => Math.max(b, 60) * 5, lag: 0.6, sigma: 0.6, tau: 1.5 },
     rainNote: 'Beaver Bay · North Shore streams rise within hours of rain',
+  },
+  brule: {
+    region: 'north', name: 'Brule River', short: 'Brule River',
+    species: 'northshore', lat: 47.8189, lon: -90.0485, tz: 'America/Chicago',
+    gauges: [], // no USGS gauge — MN DNR Cooperative Stream Gaging site only
+    dnr: { id: '01022001', name: 'Brule R. nr Hovland, MN61' },
+    hydro: { model: 'recess', perIn: b => Math.max(b, 150) * 4, lag: 0.7, sigma: 0.6, tau: 1.5 },
+    rainNote: 'Hovland / Judge Magney SP · North Shore streams rise within hours of rain',
   },
 };
 
@@ -910,14 +951,13 @@ function signalNorthShore(fc, airC, d, fcst) {
     if (rainSoon) R.push('Rain in the 3-day forecast — watch for the bump');
     return { signal: 'GOOD', reasons: R, tip: shoreTip(s, false) };
   }
-  // summer → brook trout
-  const warm = (wt != null && wt > 20) || (wt == null && airC != null && airC > 24);
-  const vlow = pc != null && pc < 10;
-  if (warm && vlow) return { signal: 'TOUGH', reasons: ['Very low flow with warm temps — brook trout stressed', pc != null ? `~${ord(pc)} percentile flow` : ''].filter(Boolean),
-    tip: 'Give them a break, or hike to spring-fed headwater pools early in the morning.' };
+  // summer → coaster brook trout along the shore and at river mouths
+  const warm = (wt != null && wt > 20) || (wt == null && airC != null && airC > 25);
+  if (warm) return { signal: 'TOUGH', reasons: [wt != null ? `Water ${tF(wt)} — warm` : `Hot day (air avg ${tF(airC)})`, 'Coasters slide off to deeper, colder lake water'],
+    tip: 'Try dawn at river mouths where cold stream water meets the lake, or after an onshore wind brings cold water in.' };
   const cool = wt != null ? wt <= 17 : (airC != null && airC <= 20);
   if (cool && fc.ratio >= 1.2 && fc.pct24 <= 0) {
-    return { signal: 'PRIME', reasons: ['Flow freshened by rain and now dropping', cool && wt != null ? `Water ${tF(wt)} — cool` : `Cool air (avg ${tF(airC)})`],
+    return { signal: 'PRIME', reasons: ['Rain freshened the river and it\'s now dropping — cold, food-rich plume at the mouth', wt != null ? `Water ${tF(wt)} — cool` : `Cool air (avg ${tF(airC)})`],
       tip: shoreTip('summer', true) };
   }
   R.push(`Flow ${fmt(fc.cfs)} cfs${pc != null ? ` · ~${ord(pc)} pct for date` : ''}`);
@@ -927,10 +967,10 @@ function signalNorthShore(fc, airC, d, fcst) {
 function shoreTip(s, hot) {
   if (s === 'spring') return hot ? 'Hit plunge pools and tailouts below the first barrier falls. Drift yarn/egg patterns or swing a leech through the soft water.'
     : 'Fish the lower reaches below the barrier falls. Look for fish staged at tailouts and pocket water.';
-  if (s === 'fall') return hot ? 'Fall fish run fast on the bump — fish the lower pools within a day of the crest.'
+  if (s === 'fall') return hot ? 'Fall fish run fast on the bump — fish the lower pools within a day of the crest. Coasters stage at mouths in September (brook trout close Sep 30 below barriers).'
     : 'Fall runs need rain. Scout pools near the mouth; fish sit tight in deep holes when it\'s low.';
-  return hot ? 'Above the barrier falls: small dries and soft hackles in the plunge pools while the water is fresh.'
-    : 'Brookies above the falls: sneak up on small pools with short, accurate casts. Early morning is best.';
+  return hot ? 'Coasters: work the river-mouth plume and rocky points with baitfish streamers while the water is fresh and cold.'
+    : 'Coasters: cover rocky shoreline and river mouths early and late. Remember the 20-inch minimum below the barriers.';
 }
 
 function computeSignal(spot, fc, airC, d, fcst, nudge) {
@@ -997,6 +1037,7 @@ async function usgsGet(path, asText) {
   throw lastErr;
 }
 async function fetchUSGS(spot) {
+  if (!spot.gauges.length) throw new Error('no USGS gauge for this spot');
   const ids = [...new Set(spot.gauges.map(g => g.id))];
   const data = await usgsGet(`/nwis/iv/?sites=${ids.join(',')}&parameterCd=00060,00065,00010&format=json&period=P7D&siteStatus=all`);
   if (!data?.value?.timeSeries) throw new Error('unexpected USGS format');
@@ -1233,8 +1274,11 @@ function nudgeInfo() {
 function renderCondition() {
   const card = $('condition-card');
   if (!S.fc) {
-    card.innerHTML = `<div class="badge-row"><span class="badge-word" style="color:#7a9abf">NO DATA</span></div>
-      <ul class="reasons"><li class="reason">No live flow from the configured USGS gauges. Solunar, pressure and weather below still apply.</li></ul>`;
+    const sp = SPOTS[spotId];
+    const dnr = dnrLink(sp);
+    card.innerHTML = `<div class="badge-row"><span class="badge-word" style="color:#7a9abf">${sp.gauges.length ? 'NO DATA' : 'CHECK FLOW'}</span></div>
+      <ul class="reasons"><li class="reason">${sp.gauges.length ? 'No live flow from the configured USGS gauges.' : 'This river has no USGS gauge; flow is reported by the MN DNR.'} Solunar, pressure and weather below still apply.</li>
+      <li class="reason"><a href="${dnr.href}" target="_blank" rel="noopener noreferrer">${esc(dnr.label)} ↗</a></li></ul>`;
     return;
   }
   const spot = SPOTS[spotId];
@@ -1248,7 +1292,7 @@ function renderCondition() {
     if (spot.species === 'driftless')
       extra.push(d < op ? `Before the ${opStr} trout harvest opener — check DNR rules for catch-and-release on your stream`
         : (d.getMonth() + 1) >= 10 || ((d.getMonth() + 1) === 9 && d.getDate() > 15) ? 'Late season — check DNR rules for open/catch-and-release status on your stream' : '');
-    else extra.push('Rules differ above vs. below posted barrier boundaries — check DNR Lake Superior regs');
+    else extra.push('Below posted barriers: brook trout/coasters open 2nd Sat of April–Sep 30, 1 fish, 20-in minimum; unclipped steelhead must be released (Minn. R. 6262.0300) — verify current regs');
   }
   card.innerHTML = `
     <div class="badge-row">
@@ -1261,17 +1305,29 @@ function renderCondition() {
     <div class="habitat-tip"><span class="tip-rod">🎣</span><span>${esc(sig.tip)}</span></div>`;
 }
 
+function dnrLink(spot) {
+  return spot.dnr
+    ? { href: `https://www.dnr.state.mn.us/waters/csg/site.html?id=${spot.dnr.id}`, label: `MN DNR flow: ${spot.dnr.name} (${spot.dnr.id})`, short: `DNR ${spot.dnr.id} ↗` }
+    : { href: 'https://www.dnr.state.mn.us/waters/csg/index.html', label: 'MN DNR Cooperative Stream Gaging map', short: 'MN DNR gauges ↗' };
+}
 function renderGage() {
   const spot = SPOTS[spotId], fc = S.fc, g = S.gauge;
   $('gage-label').textContent = g ? `Current conditions · ${g.name}` : 'Current conditions';
   const link = $('gage-link');
-  const gid = g ? g.id : spot.gauges[0].id;
-  link.href = `https://waterdata.usgs.gov/monitoring-location/${gid}/`;
-  link.textContent = `USGS ${gid} ↗`;
+  const gid = g ? g.id : spot.gauges[0]?.id;
+  $('usgs-wrap').hidden = !gid;
+  if (gid) { link.href = `https://waterdata.usgs.gov/monitoring-location/${gid}/`; link.textContent = `USGS ${gid} ↗`; }
+  const dnr = dnrLink(spot), dl = $('dnr-link');
+  dl.href = dnr.href; dl.textContent = dnr.short;
+  if (!g && spot.dnr) $('gage-label').textContent = `Current conditions · ${spot.dnr.name}`;
   if (!fc) {
-    ['discharge-val', 'gage-val', 'temp-val'].forEach(id => $(id).textContent = '—');
+    ['discharge-val', 'gage-val'].forEach(id => $(id).textContent = '—');
+    const a0 = todayAirC();
+    $('temp-label').textContent = 'Air temp (avg)';
+    $('temp-val').innerHTML = a0 != null ? `${Math.round(cToF(a0))}<span class="gage-unit">°F</span>` : '—';
+    $('temp-src').textContent = '';
     $('discharge-change').textContent = ''; $('gage-pct').textContent = '';
-    $('gage-ts').textContent = 'No recent gauge data';
+    $('gage-ts').textContent = spot.gauges.length ? 'No recent gauge data' : 'Flow: see MN DNR link';
     return;
   }
   const big = Math.abs(fc.change24) > Math.max(500, fc.cfs * 0.1) * (spot.species === 'smb' ? 1 : 0.5);
@@ -1433,7 +1489,7 @@ const SEASONAL = {
   northshore: {
     label: 'Seasonal Insights · North Shore',
     key: shoreSeason,
-    cite: 'Sources: MN DNR Lake Superior fisheries (barrier falls limit migratory fish to lower reaches; Kamloops stocking). Run timing and temperatures are common angling guidance — treat as inference and verify with current DNR regs.',
+    cite: 'Sources: Minn. R. 6262.0300 and 2026 MN Fishing Regulations (brook trout below barriers: 2nd Sat of April–Sep 30, 1 fish, 20-in minimum; unclipped steelhead released); MN DNR Lake Superior management plan (1997 coaster restrictions); MN DNR North Shore fishing pages. Run timing and temperatures are common angling guidance — inference, verify locally.',
     data: {
       spring: { icon: '🌊', title: 'Spring Steelhead Run', window: 'Late March – May', color: '#22c55e', items: [
         'Steelhead enter streams at ice-out as snowmelt raises flow and water reaches the upper 30s–40s °F.',
@@ -1441,13 +1497,14 @@ const SEASONAL = {
         'Fish move on rising water and settle in pools as it drops — the drop is prime.',
         'Wild steelhead are protected; follow DNR harvest rules carefully.'],
         tactic: 'Yarn or egg patterns dead-drifted, or a leech swung through tailouts and plunge pools below the barrier. Heavy tippet, wading staff, cleats.' },
-      summer: { icon: '🌲', title: 'Summer Brook Trout', window: 'June – August', color: '#38bdf8', items: [
-        'Brook trout live in cold headwaters above the barrier falls.',
-        'Summer flows get very low; a rain freshener turns fish on.',
-        'Brook trout prefer water below ~65°F (18°C); warm, low water stresses them.',
-        'Lots of small water — stealth matters more than fly choice.'],
-        tactic: 'Short rod, small attractor dries, soft hackles and beadhead nymphs in plunge pools. Go early and travel light.' },
+      summer: { icon: '🐟', title: 'Coaster Brook Trout', window: 'June – August', color: '#38bdf8', items: [
+        'Coasters are brook trout that live in Lake Superior and cruise the rocky shoreline and river mouths.',
+        'They are rare: MN has had a 20-inch minimum (1 fish) since 1997 to rebuild them, so most are released.',
+        'Cold river plumes after rain and onshore winds that push cold water in concentrate fish near the shore.',
+        'Brook trout prefer water below ~65°F (18°C); on warm, calm days they drop into deeper lake water.'],
+        tactic: 'Fish mouths and rocky points at dawn and dusk with baitfish streamers. An intermediate line helps over boulders. Handle fish gently and release them in the water.' },
       fall: { icon: '🍂', title: 'Fall Runs', window: 'September – November', color: '#f97316', items: [
+        'September: coasters gather at river mouths before spawning — brook trout season below barriers closes Sep 30.',
         'Fall rains bring Kamloops rainbows, some steelhead and early-fall salmon into the lower rivers.',
         'Runs are short and follow rain bumps — watch the forecast and the gauge.',
         'Low, clear water pushes fish back to the lake or into deep pools.',
@@ -1462,6 +1519,122 @@ const SEASONAL = {
     },
   },
 };
+// ── RECOMMENDED FLIES (pattern, size, when) — keyed to the same seasons ─────
+const FLIES = {
+  smb: {
+    cite: 'Common smallmouth river patterns; sizes are typical, not prescriptive (general angling guidance).',
+    spawn:  ['Spawn & pre-spawn (late Mar – mid Jun)', [
+      ['Clouser Minnow (chartreuse/white)', '#2–4', 'Eddy edges and backwater entrances; strip-pause.'],
+      ['Crayfish pattern (olive/brown)', '#4–6', 'Hop along cobble near the bottom — top spring food.'],
+      ['Woolly Bugger (olive/black)', '#4–6', 'Swing and strip through slower seams in cold water.'],
+      ['Balanced leech', '#6', 'Under an indicator over beds and soft water; minimize fights.']]],
+    summer: ['Summer (Jun – early Sep)', [
+      ['Popper / slider (yellow, white)', '#2–6', 'Dawn and dusk over shallow cobble runs.'],
+      ['Clouser Minnow', '#2–4', 'Mid-day in deeper eddy seams.'],
+      ['Hellgrammite nymph', '#4–6', 'Dead-drift through riffles and pocket water.'],
+      ['Crayfish pattern', '#4', 'Rocky runs whenever topwater slows down.']]],
+    fall:   ['Fall migration (mid Sep – Nov)', [
+      ['Baitfish streamer (Deceiver-style)', '#1/0–2', 'Sinking line through deep main-channel eddies.'],
+      ['Clouser Minnow (larger)', '#1/0–2', 'Run-to-pool transitions — fish are feeding hard.'],
+      ['Crayfish pattern', '#2–4', 'Slow along the bottom as water cools.']]],
+    winter: ['Winter (Dec – Mar)', [
+      ['Jig-style crayfish / leech', '#4–6', 'Very slow in the deepest slack pools.'],
+      ['Woolly Bugger (black)', '#6', 'Dead-drift and crawl; barely move it.']]],
+  },
+  driftless: {
+    cite: 'Typical Driftless hatch timing and patterns (general angling guidance — local shops have the current week\'s hatch).',
+    winter: ['Winter (Dec – Feb)', [
+      ['Zebra Midge (black, red)', '#18–22', 'Dead-drift deep in slow pools, warmest hours.'],
+      ['Scud (orange, gray)', '#14–18', 'Year-round staple in spring creeks.'],
+      ['Griffith\'s Gnat', '#20–22', 'Midge clusters on calm afternoons.'],
+      ['Pheasant Tail Nymph', '#16–18', 'Riffle drop-offs.']]],
+    spring: ['Spring (Mar – May)', [
+      ['Blue-Winged Olive parachute', '#18–20', 'Cloudy, drizzly afternoons.'],
+      ['Elk Hair Caddis', '#14–16', 'Heavy caddis late April into May; evenings.'],
+      ['Pheasant Tail / Hare\'s Ear', '#14–18', 'Between hatches, under an indicator.'],
+      ['Sulphur dun', '#16–18', 'Late May evenings on many streams.'],
+      ['Olive Woolly Bugger', '#8–10', 'Stained water after rain.']]],
+    summer: ['Summer (Jun – Aug)', [
+      ['Sulphur dun / spinner', '#16–18', 'June evenings.'],
+      ['Trico spinner', '#22–24', 'Calm mornings, July–September.'],
+      ['Hopper', '#8–12', 'Grassy pasture banks, windy afternoons.'],
+      ['Ant / beetle', '#14–18', 'Tight to banks and under trees all day.']]],
+    fall:   ['Fall (Sep – Nov)', [
+      ['Blue-Winged Olive', '#18–22', 'Overcast days return the hatch.'],
+      ['Sculpin / Woolly Bugger streamer', '#6–10', 'Pre-spawn browns chase — overcast or stained water.'],
+      ['Hopper', '#10–12', 'Warm September afternoons.'],
+      ['Scud', '#14–16', 'Fallback when nothing is hatching.']]],
+  },
+  northshore: {
+    cite: 'Common North Shore steelhead and coaster patterns (general angling guidance; MN DNR North Shore steelhead gear/technique pages cover rigging).',
+    spring: ['Spring steelhead run (late Mar – May)', [
+      ['Yarn egg / Glo Bug (peach, orange, chartreuse)', '#10–14', 'Dead-drift tailouts and plunge pools below the barrier.'],
+      ['Black stonefly nymph', '#8–12', 'Pocket water and deeper runs.'],
+      ['Sucker Spawn', '#12', 'Late spring as suckers spawn.'],
+      ['Leech / Intruder (black, purple)', '#2–6', 'Swing through soft tailouts.']]],
+    summer: ['Coasters at mouths & shoreline (Jun – Aug)', [
+      ['Muddler Minnow', '#6–10', 'Strip along rocky points and river mouths.'],
+      ['Smelt / baitfish streamer', '#4–8', 'Intermediate line at dawn and dusk.'],
+      ['Mickey Finn', '#6–10', 'Bright attractor in stained post-rain plumes.'],
+      ['Woolly Bugger (olive, black)', '#6–10', 'Slow strip over cobble and boulders.']]],
+    fall:   ['Fall: coasters (Sep) & fall runs (Oct – Nov)', [
+      ['Egg-sucking leech', '#4–8', 'Coasters at mouths in September; runners after rain.'],
+      ['Glo Bug', '#10–12', 'Fall-run rainbows in the lower pools.'],
+      ['Black stonefly nymph', '#8–12', 'Deep pools when the water is low.'],
+      ['Mickey Finn', '#6–10', 'Pre-spawn coasters (brook trout close Sep 30 below barriers).']]],
+    winter: ['Winter shore (Dec – mid Mar)', [
+      ['Smelt streamer', '#2–6', 'Cast from shore at open river mouths for Kamloops.'],
+      ['Glo Bug', '#10–12', 'Slow drift in the current seam at the mouth.'],
+      ['Woolly Bugger (black)', '#6', 'Slow strip in calm, open water.']]],
+  },
+};
+function renderFlies() {
+  const spot = SPOTS[spotId], set = SEASONAL[spot.species], F = FLIES[spot.species];
+  const [title, list] = F[set.key(new Date())];
+  $('fly-label').textContent = `Recommended flies · ${title}`;
+  $('fly-sub').textContent = spot.species === 'smb' ? '7–8 wt for most patterns' : spot.species === 'driftless' ? '3–5 wt, 5X–7X tippet for small flies' : '7–8 wt for steelhead; 5–6 wt for coasters';
+  $('fly-list').innerHTML = list.map(([n, sz, w]) =>
+    `<li class="fly"><span class="fly-name">${esc(n)}</span><span class="fly-size">${esc(sz)}</span><span class="fly-when">${esc(w)}</span></li>`).join('');
+  $('fly-cite').textContent = F.cite;
+}
+
+// ── FLY SHOPS (verified via shop sites / business listings, Dec 2026) ───────
+const SHOPS = {
+  miss: {
+    note: 'No dedicated fly shop found in St. Cloud; the closest full fly shop is in the east Twin Cities metro (~90 mi).',
+    list: [
+      { name: 'Bob Mitchell\'s Fly Shop', addr: '3459 Lake Elmo Ave N, Lake Elmo, MN 55042', phone: '651-770-5854', web: 'https://bobmitchellsflyshop.com',
+        note: 'Twin Cities\' oldest fly shop. A few listings give 3394 Lake Elmo Ave N.' },
+    ],
+  },
+  driftless: {
+    list: [
+      { name: 'The Driftless Fly Fishing Company', addr: '208 St Paul St SW, Preston, MN 55965', phone: '507-327-4276', web: 'https://www.minnesotaflyfishing.com',
+        note: 'Orvis-endorsed fly shop and guide service on the Root River.' },
+      { name: 'Root River Rod Co.', addr: '116 Parkway Ave N, Lanesboro, MN 55949', phone: '507-467-2101', web: 'https://rootriverrodco.com',
+        note: 'Family-run fly shop and guide service in Lanesboro.' },
+    ],
+  },
+  north: {
+    list: [
+      { name: 'Great Lakes Fly Shop', addr: '4426 Regent St, Duluth, MN 55804', phone: '218-740-3040', web: 'https://greatlakesflyfish.com',
+        note: 'Full-service shop since 2000; listed by MN DNR as a North Shore resource. Older listings give 313 W Superior St.' },
+      { name: 'Fly Box & Company', addr: '14 1st Ave W, Grand Marais, MN 55604', phone: '218-370-9659', web: 'https://flyboxmn.com',
+        note: 'Call or text. Fly shop and steelhead guide service — closest to the Brule.' },
+    ],
+  },
+};
+function renderShops() {
+  const r = SHOPS[SPOTS[spotId].region];
+  $('shop-list').innerHTML = (r.note ? `<div class="shop-note">${esc(r.note)}</div>` : '') + r.list.map(sh => `
+    <div class="shop">
+      <div class="shop-name">${esc(sh.name)}</div>
+      <div class="shop-note">${esc(sh.note)}</div>
+      <div class="shop-row">📍 <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(sh.name + ', ' + sh.addr)}" target="_blank" rel="noopener noreferrer">${esc(sh.addr)}</a></div>
+      <div class="shop-row">📞 <a href="tel:+1${sh.phone.replace(/\D/g, '')}">${esc(sh.phone)}</a> · <a href="${sh.web}" target="_blank" rel="noopener noreferrer">${esc(sh.web.replace(/^https?:\/\/(www\.)?/, ''))} ↗</a></div>
+    </div>`).join('');
+}
+
 function renderSeasonal() {
   const spot = SPOTS[spotId], set = SEASONAL[spot.species];
   const c = set.data[set.key(new Date())];
@@ -1484,7 +1657,7 @@ function renderNav() {
     ? region.spots.map(id => `<button data-spot="${id}" aria-pressed="${id === spotId}">${SPOTS[id].short}</button>`).join('')
     : '';
   $('brand-sub').textContent = `${region.name} · ${spot.name}`;
-  $('foot-src').textContent = `USGS ${spot.gauges.map(g => g.id).join(' / ')} · USGS daily stats · Open-Meteo · on-device solunar`;
+  $('foot-src').textContent = `${spot.gauges.length ? 'USGS ' + spot.gauges.map(g => g.id).join(' / ') + ' · USGS daily stats' : 'MN DNR CSG ' + spot.dnr.id} · Open-Meteo · on-device solunar`;
 }
 function selectSpot(id, push) {
   if (!SPOTS[id]) id = 'stcloud';
@@ -1494,7 +1667,7 @@ function selectSpot(id, push) {
   if (push && location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
   S = { readings: [], gauge: null, daily: [], forecast: [], hourly: [], projection: [], stats: null, fc: null, press: null, sol: [] };
   renderNav();
-  renderSeasonal();
+  renderSeasonal(); renderFlies(); renderShops();
   computeSolunar(); renderSolunar();
   loadData();
 }
@@ -1513,7 +1686,7 @@ async function loadData() {
   const [usgs, wx] = await Promise.allSettled([fetchUSGS(spot), fetchWeather(spot)]);
   if (seq !== loadSeq) return; // user switched spots mid-load
   if (usgs.status === 'fulfilled') { S.readings = usgs.value.readings; S.gauge = usgs.value.gauge; }
-  else { errors.push('USGS flow unavailable'); console.error(usgs.reason); S.readings = []; S.gauge = null; }
+  else { if (spot.gauges.length) errors.push('USGS flow unavailable'); console.error(usgs.reason); S.readings = []; S.gauge = null; }
   if (wx.status === 'fulfilled') {
     const today = localISO(new Date());
     S.daily = wx.value.daily;
